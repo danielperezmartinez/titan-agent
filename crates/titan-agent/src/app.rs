@@ -627,11 +627,19 @@ impl MainView {
             self.terminals.insert(key.clone(), view);
             self.attach(&key, cx);
         }
+        // The field of the chat, or the terminal (on the next paint when
+        // there is no window at hand).
+        let chat = self.body == SessionBody::Chat;
         match (window, self.terminals.get(&key)) {
+            (Some(window), _) if chat => {
+                let handle = self.chat_composer.read(cx).focus_handle(cx);
+                handle.focus(window, cx);
+            }
             (Some(window), Some(view)) => {
                 let handle = view.read(cx).focus_handle(cx);
                 handle.focus(window, cx);
             }
+            (None, _) if chat => self.focus_terminal = true,
             (None, Some(_)) => self.focus_terminal = true,
             _ => {}
         }
@@ -706,7 +714,10 @@ impl Render for MainView {
         self.viewport_w = f32::from(window.viewport_size().width);
         if self.focus_terminal {
             self.focus_terminal = false;
-            if let Selection::Session(key) = &self.selection
+            if self.body == SessionBody::Chat {
+                let handle = self.chat_composer.read(cx).focus_handle(cx);
+                handle.focus(window, cx);
+            } else if let Selection::Session(key) = &self.selection
                 && let Some(view) = self.terminals.get(key)
             {
                 let handle = view.read(cx).focus_handle(cx);

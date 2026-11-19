@@ -72,7 +72,7 @@ stop() {
 # Scenes: name, description and the variables the window reads. Each scene
 # sets its own variables here, so a capture never depends on the caller's
 # shell splitting words.
-SCENES="inicio terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes grafo carriles mesa hilo hilo-largo hilo-confirmar act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
+SCENES="inicio terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
 
 describe() {
   case "$1" in
@@ -98,9 +98,13 @@ describe() {
     grafo) echo "monitor de la directora sftp renombrar, vista grafo (revisor trabajando)" ;;
     carriles) echo "monitor de la directora sftp renombrar, vista carriles" ;;
     mesa) echo "monitor de la directora sftp renombrar, vista mesa" ;;
-    hilo) echo "hilo de Sol (tests) en solo lectura" ;;
-    hilo-largo) echo "hilo largo de Luna (terminado): debe abrir abajo" ;;
-    hilo-confirmar) echo "hilo con la confirmación de tomar el control" ;;
+    hilo) echo "chat del rol de tests (Sol), libre" ;;
+    hilo-largo) echo "chat largo de Luna (terminado): debe abrir abajo" ;;
+    chat-cola) echo "chat del revisor trabajando, con un mensaje en cola" ;;
+    chat-aprobacion) echo "chat con una aprobación de ficheros y su diff" ;;
+    chat-menu) echo "chat con el menú / abierto" ;;
+    chat-ficheros) echo "chat con el menú @ de ficheros" ;;
+    chat-estrecho) echo "chat de la aprobación en una ventana estrecha" ;;
     act-lista) echo "aviso [^] con una versión nueva lista (actualizar)" ;;
     act-estrecho) echo "aviso [^] con una versión lista en una ventana estrecha (1000x800)" ;;
     act-descarga) echo "aviso [^] descargando la versión nueva" ;;
@@ -141,7 +145,11 @@ scene_env() {
     proyectos-estrecho) export TITAN_AGENT_DEMO_SIZE=1000x800 ;;
     hilo) scene_env grafo; export TITAN_AGENT_THREAD=disenador_tests ;;
     hilo-largo) scene_env grafo; export TITAN_AGENT_THREAD=mecanico ;;
-    hilo-confirmar) scene_env hilo; export TITAN_AGENT_DEMO_CONFIRM=1 ;;
+    chat-cola) export TITAN_AGENT_SELECT="revisor" ;;
+    chat-aprobacion) export TITAN_AGENT_SELECT="estilos del editor" ;;
+    chat-menu) scene_env hilo; export TITAN_AGENT_DEMO_KEYS="{pause 1500}/m" ;;
+    chat-ficheros) scene_env hilo; export TITAN_AGENT_DEMO_KEYS="{pause 1500}Mira @sync" ;;
+    chat-estrecho) scene_env chat-aprobacion; export TITAN_AGENT_DEMO_SIZE=1000x800 ;;
     # The updater of the demo daemon is off (a build tree): the window shows
     # a fixed state of the notice instead.
     act-lista) export TITAN_AGENT_DEMO_UPDATE=ready ;;

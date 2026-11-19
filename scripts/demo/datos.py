@@ -225,9 +225,15 @@ threads = {
                      ("t1", user(TESTS_PROMPT)),
                      ("t1", agent("Escribo pocos tests de integración desde el contrato, sin leer "
                                   "código de producción.")),
+                     ("t1", {"type": "reasoning", "summary": [
+                         "Leo el contrato: cuatro apartados, uno por test."]}),
+                     ("t1", cmd("cargo test -p shared --test sftp_rename_acceptance --no-run")),
                      ("t1", {"type": "fileChange", "changes": [
                          {"path": "crates/shared/tests/sftp_rename_acceptance.rs",
-                          "kind": {"type": "add"}}]}),
+                          "kind": {"type": "add"},
+                          "diff": "@@ -0,0 +1,6 @@\n+#[test]\n+fn rename_in_same_folder() {\n"
+                                  "+    let f = Fixture::new();\n+    f.rename(\"a\", \"b\").unwrap();\n"
+                                  "+    assert!(f.exists(\"b\"));\n+}"}]}),
                      ("t1", agent("Creado sftp_rename_acceptance.rs con 6 tests:\n\n| Apartado | Test |\n"
                                   "| --- | --- |\n| C1 | rename_in_same_folder |\n"
                                   "| C2 | existing_target_is_refused |\n| C3 | outside_root_is_refused |\n"
@@ -243,15 +249,25 @@ threads = {
                "items": [("r1", user("Eres el REVISOR de un equipo.\n\n# Compuerta (exit 0)\n\n"
                                      "test result: ok. 214 passed")),
                          ("r1", cmd("git diff a1b2c3d..HEAD --stat")),
-                         ("r1", agent("Leyendo los tests de aceptación: cubren C1–C4."))]},
+                         ("r1", agent("Leyendo los tests de aceptación: cubren C1–C4."))],
+               "queue": [{"id": "q-demo", "text": "Cuando acabes, añade un test con dos "
+                                                  "observadores."}]},
     "th-links-tests": {"cwd": os.path.join(WT, "sftp-enlaces"), "source": "exec",
                        "preview": "Eres el DISEÑADOR DE TESTS DE ACEPTACIÓN de un equipo.",
                        "updated": NOW_S - 5250, "model": "gpt-6.1-sol",
                        "items": [("l1", agent("3 tests de aceptación para los enlaces simbólicos."))]},
     "th-web": {"cwd": WEB, "source": "cli", "active": True, "name": "estilos del editor",
                "preview": "ajusta los estilos del editor", "updated": NOW_S - 30, "model": "gpt-6.1-sol",
-               "items": [("w1", user("ajusta los estilos del editor")),
-                         ("w1", agent("Cambio el espaciado de la barra lateral."))]},
+               "items": [("w1", user("Sube el margen de la barra lateral a 12 px y documenta por qué.")),
+                         ("w1", agent("Cambio la constante y añado el comentario.")),
+                         ("w1", {"type": "fileChange", "id": "fc-web", "changes": [
+                             {"path": "src/editor/sidebar.css", "kind": {"type": "update"},
+                              "diff": "@@ -12,3 +12,4 @@\n .sidebar {\n-  padding: 8px;\n"
+                                      "+  /* 12 px: the icons no longer touch the border. */\n"
+                                      "+  padding: 12px;\n }"}]})],
+               "request": {"id": 900, "method": "item/fileChange/requestApproval",
+                           "params": {"threadId": "th-web", "turnId": "w1", "itemId": "fc-web",
+                                      "startedAtMs": 0}}},
 }
 quota = {"rateLimits": {"limitId": "codex",
                         "primary": {"usedPercent": 22, "windowDurationMins": 300,
