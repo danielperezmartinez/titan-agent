@@ -163,7 +163,8 @@ def serve(conn):
             if op != 1:
                 continue
             msg = json.loads(payload)
-            if "id" not in msg:
+            # Notifications, and the window's answers to our requests.
+            if "id" not in msg or "method" not in msg:
                 continue
             with open(LOG, "a", encoding="utf-8") as f:
                 f.write(msg["method"] + "\n")
