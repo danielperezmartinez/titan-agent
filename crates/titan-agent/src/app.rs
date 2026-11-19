@@ -522,6 +522,9 @@ impl MainView {
                     view.update(cx, |view, cx| view.feed(&bytes, cx));
                 }
             }
+            ServerMessage::Event(
+                Event::ChatItem { .. } | Event::ChatState(_) | Event::ChatRequest { .. },
+            ) => {}
             ServerMessage::Event(Event::Update(status)) => {
                 if !matches!(status.state, UpdateState::Ready | UpdateState::Waiting) {
                     self.update.confirm = false;

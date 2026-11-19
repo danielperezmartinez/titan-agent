@@ -27,6 +27,7 @@ use titan_agent_core::session::{AgentCli, Session, SessionState};
 use crate::claude::run_with_timeout;
 use crate::codex::{CodexClient, socket_path as codex_socket_path};
 
+mod chat;
 mod launch;
 pub(crate) mod requests;
 mod terminals;
@@ -455,6 +456,15 @@ impl Hub {
                     );
                 }
             }
+            request @ (Request::ChatOpen { .. }
+            | Request::ChatClose { .. }
+            | Request::ChatSend { .. }
+            | Request::ChatUnqueue { .. }
+            | Request::ChatInterrupt { .. }
+            | Request::ChatAnswer { .. }
+            | Request::ChatMenu { .. }
+            | Request::ChatCommand { .. }
+            | Request::ChatFiles { .. }) => self.chat_request(client, id, request),
             Request::ProjectRemove { root } => {
                 let mut state = self.lock();
                 let answer = state.projects.remove(&root);

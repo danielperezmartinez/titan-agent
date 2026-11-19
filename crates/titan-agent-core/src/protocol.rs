@@ -135,6 +135,75 @@ pub enum Request {
     /// Forget an imported project; its folder is never touched. Answered
     /// with `{}`, also when it was not imported.
     ProjectRemove { root: String },
+    /// Open the chat of a session (ADR-0012): answered with
+    /// [`ChatSnapshot`]; from then on this client gets its `chat_item`,
+    /// `chat_state` and `chat_request` events.
+    ChatOpen { session: String },
+    /// Stop getting the chat's events. Answered with `{}`.
+    ChatClose { session: String },
+    /// Send what the user wrote. Answered with [`ChatSendResult`].
+    ChatSend { session: String, text: String },
+    /// Take a message out of the queue. Answered with `{}`.
+    ChatUnqueue { session: String, id: String },
+    /// Stop the turn in progress. Answered with `{}`.
+    ChatInterrupt { session: String },
+    /// Answer a request of the session. Answered with `{}`.
+    ChatAnswer {
+        session: String,
+        request: String,
+        answer: crate::chat::ChatAnswer,
+    },
+    /// The `/` menu of the session. Answered with [`ChatMenuResult`].
+    ChatMenu { session: String },
+    /// Run a command of the menu. Answered with `{}`.
+    ChatCommand {
+        session: String,
+        command: String,
+        #[serde(default)]
+        args: BTreeMap<String, String>,
+    },
+    /// Files of the session's folder that match `query`, for `@`.
+    /// Answered with [`ChatFilesResult`].
+    ChatFiles { session: String, query: String },
+}
+
+/// Answer of `chat_open`: the conversation so far.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatSnapshot {
+    pub session: String,
+    /// Oldest first, at most [`crate::chat::CHAT_ITEMS`].
+    pub items: Vec<crate::chat::ChatItem>,
+    pub state: crate::chat::ChatState,
+}
+
+/// Where a sent message went.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SendOutcome {
+    /// The session was free: it started at once.
+    Started,
+    /// A turn runs: it waits in the queue.
+    Queued,
+}
+
+/// Answer of `chat_send`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatSendResult {
+    pub outcome: SendOutcome,
+    /// The queued message's id (for `chat_unqueue`) or the turn's id.
+    pub id: String,
+}
+
+/// Answer of `chat_menu`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatMenuResult {
+    pub entries: Vec<crate::chat::MenuEntry>,
+}
+
+/// Answer of `chat_files`: paths relative to the session's folder.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ChatFilesResult {
+    pub files: Vec<String>,
 }
 
 /// Answer of `project_add`.
@@ -301,6 +370,18 @@ pub enum Event {
     },
     /// The updater changed state (ADR-0011 §6).
     Update(UpdateStatus),
+    /// A new item of an open chat, or a new version of one (same id).
+    ChatItem {
+        session: String,
+        item: crate::chat::ChatItem,
+    },
+    /// The new state of an open chat (it replaces the previous one).
+    ChatState(crate::chat::ChatState),
+    /// A new request of an open chat for the user.
+    ChatRequest {
+        session: String,
+        request: crate::chat::ChatRequest,
+    },
 }
 
 /// The events of one open team task, as written by `titan-team`.
