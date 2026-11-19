@@ -694,6 +694,11 @@ mayores y 2 menores. Decisiones del director:
 del usuario se registraba aunque luego el hilo saliera `busy`, y se habría
 contado dos veces. Corregido (resume antes de anunciar) y con test.
 
+**Integrada**: PR #16, squash `21e5e07` en `main` con autorización del
+usuario tras su prueba a mano (los 8 pasos, bien), CI en verde (`Cambios`,
+`Fugas`, `Verificar`, `Windows`). GitHub rechazó `--author-email` con el
+correo noreply y se integró sin él. Versión 0.8.0, sin Release.
+
 **Verificación** (local, 2026-11-19): `cargo fmt --all --check`, `cargo
 clippy --workspace --all-targets -- -D warnings` y `cargo test --workspace`
 en verde (250 tests). Con el Codex real (daemon compartido 0.170, `gpt-6-luna`
@@ -906,6 +911,17 @@ usuario tocada.
   (ADR-0012 §3 lo daba por hecho); rechazarlo sí.
 - Detalle sin decisión: el envío necesita el `sessionId` completo (lo da
   `claude agents --json`).
+
+### Decisiones del usuario (2026-11-19)
+
+- **Claude con un turno en curso**: el chat **no envía** hasta que acabe
+  (línea de estado «trabajando · espera a que acabe»; el borrador se
+  conserva), por coherencia con «nunca dirigir» de Codex.
+- **Plan de Claude (`ExitPlanMode`)**: el chat muestra el plan, permite
+  **rechazarlo con un motivo** escrito por el usuario y **aprobarlo en el
+  terminal** (`[t]` abre el terminal con el diálogo). El usuario preguntó si
+  de verdad no se puede todo en el chat: con hooks no (probado de tres
+  formas en 2.1.328) y escribir en el TUI está descartado por ADR-0012.
 
 ## Verificación
 
