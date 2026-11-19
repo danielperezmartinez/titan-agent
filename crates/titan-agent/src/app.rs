@@ -8,7 +8,7 @@
 //! the conversation view in its two states (`draft`, with the common text
 //! field of `composer`, and `session_view`, with the terminal or a
 //! director's monitor), `detail` (session detail), `monitor` (team monitor
-//! and its three views), `thread_view` (a team role's thread, read-only),
+//! and its three views), `chat_view` (the chat of a session, 0.8.0),
 //! `settings`; `menu` and `widgets` are pieces they share.
 
 use std::collections::{BTreeMap, HashMap};
@@ -21,12 +21,12 @@ use gpui::{
     MouseDownEvent, Subscription, Window, div, prelude::*, px,
 };
 use titan_agent::composer::Drafts;
-use titan_agent::conversation::{SessionBody, settle};
+use titan_agent::conversation::{SessionBody, default_body, settle};
 use titan_agent_core::launch::LaunchDefaults;
 use titan_agent_core::monitor::{TaskId, directors};
 use titan_agent_core::protocol::{
     AttachResult, Event, LaunchResult, ProjectInfo, ServerMessage, SourceStatus, TeamTask,
-    TerminalRef, TranscriptResult, UpdateState, decode_bytes,
+    TerminalRef, UpdateState, decode_bytes,
 };
 use titan_agent_core::quota::Quota;
 use titan_agent_core::session::{AgentCli, Session};
@@ -35,6 +35,8 @@ use crate::client::{DaemonClient, Incoming};
 use crate::terminal::TerminalView;
 use crate::theme::{self, color};
 
+mod chat_blocks;
+mod chat_view;
 mod composer;
 mod detail;
 mod draft;
@@ -45,7 +47,6 @@ mod nav;
 mod session_view;
 mod settings;
 mod summary;
-mod thread_view;
 mod update_notice;
 mod widgets;
 
@@ -53,7 +54,6 @@ use composer::{Composer, ComposerEvent};
 use draft::NewSession;
 use menu::Menu;
 use monitor::MonitorTab;
-use thread_view::ThreadState;
 use widgets::placeholder;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,8 +63,6 @@ enum Selection {
     Project(String),
     New,
     Settings,
-    /// A team role's Codex thread, read-only (`cx:<thread>`).
-    Thread(String),
 }
 
 enum Pending {
@@ -72,7 +70,14 @@ enum Pending {
     Stop,
     Open,
     Launch,
-    Transcript(String),
+    /// `chat_open` of this session.
+    ChatOpen(String),
+    /// `chat_menu` of this session.
+    ChatMenu(String),
+    /// `chat_files` of this session.
+    ChatFiles(String),
+    /// Other `chat_*` requests: only an error is shown.
+    Chat,
     /// An `update_*` request answered with the updater's status.
     Update,
     /// `update_apply`: on success the window reopens through the launcher.
@@ -149,8 +154,15 @@ pub struct MainView {
     quotas: Vec<Quota>,
     /// Terminals alive in the daemon, from the last snapshot.
     daemon_terminals: Vec<TerminalRef>,
-    /// The thread shown read-only (or last shown).
-    thread: Option<ThreadState>,
+    /// The chat shown (one at a time).
+    chat: Option<chat_view::ChatUi>,
+    /// The text field of the chats (one draft per session).
+    chat_composer: Entity<Composer>,
+    /// `/` menu of each session, once asked.
+    menu_cache: HashMap<String, Vec<titan_agent_core::chat::MenuEntry>>,
+    /// A role's thread opened from the monitor that the daemon does not list.
+    role_session: Option<Session>,
+    _chat_events: Subscription,
     monitor_tab: MonitorTab,
     /// Time window of the monitor's lanes, in seconds.
     lane_window_s: i64,
@@ -192,7 +204,6 @@ impl MainView {
                 if this
                     .update(cx, |view, cx| {
                         view.now_ms = now_ms();
-                        view.refresh_thread();
                         cx.notify();
                     })
                     .is_err()
@@ -238,6 +249,28 @@ impl MainView {
             }
             input
         });
+        let chat_composer = cx.new(|cx| {
+            Composer::new(
+                "escribe… · / comandos · @ ficheros · shift+enter nueva línea",
+                cx,
+            )
+        });
+        let chat_events =
+            cx.subscribe(
+                &chat_composer,
+                |this, _, event: &ComposerEvent, cx| match event {
+                    ComposerEvent::Changed => {
+                        this.chat_input_changed(cx);
+                        cx.notify();
+                    }
+                    ComposerEvent::Submit => this.chat_submit(cx),
+                    ComposerEvent::Blurred => {
+                        this.blur_composer = true;
+                        cx.notify();
+                    }
+                    ComposerEvent::MenuKey(key) => this.chat_menu_key(*key, cx),
+                },
+            );
         let composer_events =
             cx.subscribe(&brief, |this, _, event: &ComposerEvent, cx| match event {
                 ComposerEvent::Changed => {
@@ -249,6 +282,7 @@ impl MainView {
                     this.blur_composer = true;
                     cx.notify();
                 }
+                ComposerEvent::MenuKey(_) => {}
             });
         let demo_menu = match std::env::var("TITAN_AGENT_DEMO_MENU").as_deref() {
             Ok("agent") => Some(Menu::Agent),
@@ -314,7 +348,11 @@ impl MainView {
             teams: Vec::new(),
             quotas: Vec::new(),
             daemon_terminals: Vec::new(),
-            thread: None,
+            chat: None,
+            chat_composer,
+            menu_cache: HashMap::new(),
+            role_session: None,
+            _chat_events: chat_events,
             monitor_tab: MonitorTab::from_env(),
             lane_window_s: monitor::LANE_WINDOWS[0],
             viewport_w: 1440.,
@@ -328,7 +366,7 @@ impl MainView {
             Incoming::Connected => {
                 self.connected = true;
                 self.status = None;
-                self.thread_connection(None);
+                self.chat_connection();
                 // A new connection has no terminals attached: attach again
                 // the ones that were open.
                 let open: Vec<String> = self
@@ -343,7 +381,7 @@ impl MainView {
             }
             Incoming::Disconnected(reason) => {
                 self.update.connection += 1;
-                self.thread_connection(Some(&reason));
+                self.chat_connection();
                 self.connected = false;
                 self.status = Some(reason);
                 // The answer will never come: say so instead of waiting, and
@@ -397,15 +435,10 @@ impl MainView {
                         Err(error) => self.new.error = Some(error.to_string()),
                     }
                 }
-                Some(Pending::Transcript(key)) => self.transcript_answer(
-                    &key,
-                    serde_json::from_value::<TranscriptResult>(result).map_err(|error| {
-                        titan_agent_core::protocol::ErrorBody {
-                            code: "bad_answer".into(),
-                            message: error.to_string(),
-                        }
-                    }),
-                ),
+                Some(Pending::ChatOpen(key)) => self.chat_opened(&key, Ok(result)),
+                Some(Pending::ChatMenu(key)) => self.chat_menu_answer(&key, Ok(result)),
+                Some(Pending::ChatFiles(key)) => self.chat_files_answer(&key, Ok(result)),
+                Some(Pending::Chat) => {}
                 Some(Pending::Projects) => self.projects_refused = None,
                 Some(Pending::Open) | None => {}
             },
@@ -426,7 +459,10 @@ impl MainView {
                         self.new.sent = None;
                         self.new.error = Some(error.message);
                     }
-                    Some(Pending::Transcript(key)) => self.transcript_answer(&key, Err(error)),
+                    Some(Pending::ChatOpen(key)) => self.chat_opened(&key, Err(error)),
+                    Some(Pending::ChatMenu(key)) => self.chat_menu_answer(&key, Err(error)),
+                    Some(Pending::ChatFiles(key)) => self.chat_files_answer(&key, Err(error)),
+                    Some(Pending::Chat) => self.chat_failed(error),
                     Some(Pending::Projects) => self.projects_refused = Some(error.message),
                     // Sessions started working since the status: ask.
                     Some(Pending::UpdateApply) if error.code == "confirm_needed" => {
@@ -513,7 +549,7 @@ impl MainView {
                 {
                     self.project_body = ProjectBody::Summary;
                 }
-                self.preselect_thread(cx);
+                self.preselect_role_chat(cx);
             }
             ServerMessage::Event(Event::Output { terminal, data }) => {
                 if let (Some(view), Some(bytes)) =
@@ -523,8 +559,8 @@ impl MainView {
                 }
             }
             ServerMessage::Event(
-                Event::ChatItem { .. } | Event::ChatState(_) | Event::ChatRequest { .. },
-            ) => {}
+                event @ (Event::ChatItem { .. } | Event::ChatState(_) | Event::ChatRequest { .. }),
+            ) => self.chat_event(&event),
             ServerMessage::Event(Event::Update(status)) => {
                 if !matches!(status.state, UpdateState::Ready | UpdateState::Waiting) {
                     self.update.confirm = false;
@@ -559,8 +595,24 @@ impl MainView {
 
     fn select_session(&mut self, key: String, window: Option<&mut Window>, cx: &mut Context<Self>) {
         // Another session (or the director's own row, from its monitor)
-        // starts on its conversation.
-        self.body = SessionBody::Terminal;
+        // starts on its conversation: the chat where there is one.
+        let agent = self
+            .shown_session(&key)
+            .map(|s| s.agent)
+            .unwrap_or(AgentCli::Codex);
+        self.body = default_body(agent);
+        if self.body != SessionBody::Chat {
+            self.close_chat();
+        }
+        let draft = self.drafts.draft(&key).to_string();
+        let last = self.drafts.last_sent(&key).map(str::to_string);
+        self.chat_composer.update(cx, |composer, cx| {
+            composer.content = Default::default();
+            composer.content.replace(None, &draft);
+            composer.last_sent = last;
+            composer.menu = false;
+            cx.notify();
+        });
         self.task_menu = false;
         self.selection = Selection::Session(key.clone());
         self.notice = None;
@@ -603,8 +655,7 @@ impl MainView {
             cx.notify();
         } else if keystroke.key == "escape" && self.selection == Selection::New {
             self.close_draft(cx);
-        } else if keystroke.key == "escape" && (self.cancel_take_control() || self.update_cancel())
-        {
+        } else if keystroke.key == "escape" && self.update_cancel() {
             cx.notify();
         }
     }
@@ -622,12 +673,7 @@ impl MainView {
 
     fn center(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         match self.selection.clone() {
-            Selection::Thread(_) => self.thread_view(cx),
-            Selection::Session(key) => match self
-                .session(&key)
-                .cloned()
-                .or_else(|| self.thread_session(&key))
-            {
+            Selection::Session(key) => match self.shown_session(&key) {
                 Some(session) => self.session_view(&session, window, cx).into_any_element(),
                 None => placeholder(
                     "La sesión ya no aparece",

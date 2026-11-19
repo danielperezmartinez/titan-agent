@@ -7,7 +7,7 @@ use gpui::{
     AnyElement, ClickEvent, Context, Div, FontWeight, SharedString, Stateful, Window, div,
     prelude::*, px,
 };
-use titan_agent::conversation::SessionBody;
+use titan_agent::conversation::{SessionBody, toggle_terminal};
 use titan_agent_core::project::tilde;
 use titan_agent_core::session::{AgentCli, Session, SessionKind};
 
@@ -91,15 +91,28 @@ impl MainView {
                     cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_monitor(&key, cx)),
                 ))
             })
-            .child(
-                bar_button("bar-terminal", "[t] terminal", !monitor).on_click(cx.listener(
-                    |this, _: &ClickEvent, _, cx| {
-                        this.body = SessionBody::Terminal;
-                        this.task_menu = false;
-                        cx.notify();
-                    },
-                )),
+            .child({
+                let agent = session.agent;
+                bar_button(
+                    "bar-terminal",
+                    "[t] terminal",
+                    self.body == SessionBody::Terminal,
+                )
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.body = toggle_terminal(&this.body, agent);
+                    this.task_menu = false;
+                    cx.notify();
+                }))
+            });
+        if self.body == SessionBody::Chat {
+            self.ensure_chat(&session.key);
+            return div().flex().flex_col().size_full().child(bar).child(
+                div()
+                    .flex_grow_1()
+                    .min_h(px(0.))
+                    .child(self.chat_body(session, cx)),
             );
+        }
         if let SessionBody::Monitor { task } = self.body.clone() {
             return div().flex().flex_col().size_full().child(bar).child(
                 div()

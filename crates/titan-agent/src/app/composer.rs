@@ -36,6 +36,19 @@ pub enum ComposerEvent {
     Submit,
     /// Escape without a selection: the field gives up the focus.
     Blurred,
+    /// A key for the menu of the field, while it is open.
+    MenuKey(MenuKey),
+}
+
+/// The keys the open menu takes from the field.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MenuKey {
+    Up,
+    Down,
+    /// Tab or Enter.
+    Accept,
+    /// Escape.
+    Close,
 }
 
 /// One hard line of the last layout: its shaped text, where it starts in
@@ -64,6 +77,8 @@ pub struct Composer {
     reveal: bool,
     /// The last text sent from this field, for ↑ on an empty field.
     pub last_sent: Option<String>,
+    /// A menu is open over the field: ↑, ↓, Tab, Enter and Esc go to it.
+    pub menu: bool,
 }
 
 impl EventEmitter<ComposerEvent> for Composer {}
@@ -83,6 +98,7 @@ impl Composer {
             goal_x: None,
             reveal: true,
             last_sent: None,
+            menu: false,
         }
     }
 
@@ -112,6 +128,24 @@ impl Composer {
 
     fn key_down(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
+        let plain = !keystroke.modifiers.shift
+            && !keystroke.modifiers.control
+            && !keystroke.modifiers.alt
+            && !keystroke.modifiers.platform;
+        if self.menu && plain {
+            let key = match keystroke.key.as_str() {
+                "up" => Some(MenuKey::Up),
+                "down" => Some(MenuKey::Down),
+                "tab" | "enter" => Some(MenuKey::Accept),
+                "escape" => Some(MenuKey::Close),
+                _ => None,
+            };
+            if let Some(key) = key {
+                cx.emit(ComposerEvent::MenuKey(key));
+                cx.stop_propagation();
+                return;
+            }
+        }
         if let Some(key) = edit_key(keystroke) {
             match self.content.press(key, self.last_sent.as_deref()) {
                 Effect::Nothing => {}
