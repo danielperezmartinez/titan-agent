@@ -100,6 +100,9 @@ impl MainView {
                 )
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.body = toggle_terminal(&this.body, agent);
+                    if this.body == SessionBody::Terminal {
+                        this.ensure_terminal(cx);
+                    }
                     this.task_menu = false;
                     cx.notify();
                 }))

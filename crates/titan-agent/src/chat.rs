@@ -4,7 +4,9 @@
 //! rules of how it is painted (status line, prefixes, diff lines, plan
 //! markers). The view only paints this.
 
-use titan_agent_core::chat::{ChatItem, ChatItemKind, ChatState, ChatStatus, PlanStatus};
+use std::collections::BTreeMap;
+
+use titan_agent_core::chat::{ChatItem, ChatItemKind, ChatState, ChatStatus, PlanStatus, Question};
 use titan_agent_core::protocol::{ChatSnapshot, Event};
 use titan_agent_core::session::AgentCli;
 
@@ -134,4 +136,33 @@ pub fn plan_marker(status: PlanStatus) -> &'static str {
         PlanStatus::InProgress => "[>]",
         PlanStatus::Completed => "[ok]",
     }
+}
+
+/// The answers of a question request once every question has a choice
+/// (question id → option label or the user's own text, not blank);
+/// `None` while one is missing.
+pub fn question_answers(
+    questions: &[Question],
+    chosen: &BTreeMap<String, String>,
+) -> Option<BTreeMap<String, String>> {
+    questions
+        .iter()
+        .map(|q| {
+            chosen
+                .get(&q.id)
+                .map(|text| text.trim())
+                .filter(|text| !text.is_empty())
+                .map(|text| (q.id.clone(), text.to_string()))
+        })
+        .collect()
+}
+
+/// The hint of the text field: who it writes to and when it goes.
+pub fn field_hint(state: &ChatState, name: &str) -> String {
+    let when = match state.status {
+        ChatStatus::Working => "se enviará al acabar el turno",
+        ChatStatus::Waiting => "se enviará cuando respondas",
+        _ => "/ comandos · @ ficheros · shift+enter nueva línea",
+    };
+    format!("escribe a {name}… · {when}")
 }

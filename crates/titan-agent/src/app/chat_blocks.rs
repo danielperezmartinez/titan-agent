@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use gpui::{
     AnyElement, ClickEvent, Context, Div, SharedString, Stateful, Window, div, prelude::*, px,
 };
-use titan_agent::chat::{DiffLine, diff_lines, plan_marker, prefix};
+use titan_agent::chat::{DiffLine, diff_lines, plan_marker, prefix, question_answers};
 use titan_agent::composer_menu::TriggerKind;
 use titan_agent_core::chat::{
     ChatAnswer, ChatItem, ChatItemKind, ChatRequest, MenuAction, MenuEntry, RequestKind,
@@ -84,6 +84,9 @@ pub(super) fn item_block(
         .border_b_1()
         .border_color(hairline())
         .text_size(px(13.));
+    // The agent's reasoning, commands, edits and plan read as lines of its
+    // turn: no hairline of their own.
+    let compact = div().px(px(16.)).py(px(3.)).text_size(px(13.));
     let who = prefix(&item.kind, agent, model).map(|p| {
         let tone = match item.kind {
             ChatItemKind::User { .. } => theme::INK,
@@ -109,7 +112,7 @@ pub(super) fn item_block(
                 ))
                 .into_any_element()
         }
-        ChatItemKind::Reasoning { text } => block
+        ChatItemKind::Reasoning { text } => compact
             .child(
                 div()
                     .id(row_id)
@@ -143,7 +146,7 @@ pub(super) fn item_block(
                 None if item.done => String::new(),
                 None => " · en curso".into(),
             };
-            block
+            compact
                 .child(
                     div()
                         .flex()
@@ -155,7 +158,7 @@ pub(super) fn item_block(
                 )
                 .into_any_element()
         }
-        ChatItemKind::FileChange { paths, diff } => block
+        ChatItemKind::FileChange { paths, diff } => compact
             .child(
                 div()
                     .id(row_id)
@@ -164,11 +167,8 @@ pub(super) fn item_block(
                     .cursor_pointer()
                     .text_size(px(12.))
                     .on_click(cx.listener(toggle))
-                    .child(
-                        div()
-                            .text_color(color(theme::MUTE))
-                            .child(format!("edita {}", paths.join(", "))),
-                    )
+                    .child(div().text_color(color(theme::MUTE)).child("edita"))
+                    .child(div().text_color(color(theme::BODY)).child(paths.join(", ")))
                     .child(div().text_color(color(theme::ACCENT)).child(if open {
                         "[^]"
                     } else {
@@ -177,7 +177,7 @@ pub(super) fn item_block(
             )
             .when(open, |d| d.child(diff_block(diff)))
             .into_any_element(),
-        ChatItemKind::TurnDiff { diff } => block
+        ChatItemKind::TurnDiff { diff } => compact
             .child(
                 div()
                     .id(row_id)
@@ -199,7 +199,7 @@ pub(super) fn item_block(
             )
             .when(open, |d| d.child(diff_block(diff)))
             .into_any_element(),
-        ChatItemKind::Plan { steps } => block
+        ChatItemKind::Plan { steps } => compact
             .child(
                 div()
                     .text_size(px(12.))
@@ -462,33 +462,37 @@ pub(super) fn request_block(
                     );
                 }
             }
-            let answers: BTreeMap<String, String> = questions
+            let chosen: BTreeMap<String, String> = questions
                 .iter()
                 .filter_map(|q| {
                     choices
                         .get(&(request.id.clone(), q.id.clone()))
-                        .filter(|text| !text.is_empty())
                         .map(|text| (q.id.clone(), text.clone()))
                 })
                 .collect();
-            let complete = answers.len() == questions.len();
+            let answers = question_answers(questions, &chosen);
             frame
-                .child(div().flex().mt(px(8.)).child(if complete {
-                    decide(
-                        "[ok] responder",
-                        ChatAnswer::Answers { answers },
-                        true,
-                        false,
-                        cx,
-                    )
-                } else {
-                    answer_button(
-                        format!("answer-{id}-wait"),
-                        "elige una opción",
-                        false,
-                        false,
-                    )
-                }))
+                .child(
+                    div()
+                        .flex()
+                        .mt(px(8.))
+                        .child(if let Some(answers) = answers {
+                            decide(
+                                "[ok] responder",
+                                ChatAnswer::Answers { answers },
+                                true,
+                                false,
+                                cx,
+                            )
+                        } else {
+                            answer_button(
+                                format!("answer-{id}-wait"),
+                                "elige una opción",
+                                false,
+                                false,
+                            )
+                        }),
+                )
                 .into_any_element()
         }
     }
@@ -496,14 +500,14 @@ pub(super) fn request_block(
 
 /// The `/` or `@` menu, floating over the field.
 pub(super) fn menu_overlay(
-    rows: Vec<MenuEntry>,
+    rows: Vec<(usize, MenuEntry)>,
     selected: usize,
     kind: TriggerKind,
     cx: &mut Context<MainView>,
 ) -> Div {
     let mut menu = div()
         .absolute()
-        .bottom(px(70.))
+        .bottom(px(96.))
         .left(px(16.))
         .w(px(560.))
         .py(px(4.))
@@ -525,7 +529,8 @@ pub(super) fn menu_overlay(
         );
     }
     let mut group = String::new();
-    for (index, entry) in rows.into_iter().enumerate() {
+    // `index`: the row's place among the matching entries.
+    for (index, entry) in rows {
         if entry.group != group {
             group = entry.group.clone();
             menu = menu.child(

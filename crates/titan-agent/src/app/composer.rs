@@ -102,6 +102,13 @@ impl Composer {
         }
     }
 
+    /// The help shown while the field is empty.
+    pub fn set_placeholder(&mut self, text: &str) {
+        if self.placeholder.as_ref() != text {
+            self.placeholder = text.to_string().into();
+        }
+    }
+
     pub fn text(&self) -> &str {
         &self.content.text
     }

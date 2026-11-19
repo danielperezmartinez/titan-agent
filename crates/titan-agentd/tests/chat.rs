@@ -55,3 +55,32 @@ fn an_unknown_codex_thread_is_not_found_after_asking_codex() {
     );
     assert!(fake.calls("thread/resume").is_empty());
 }
+
+#[test]
+fn two_clients_opening_at_once_share_one_connection() {
+    let fake = Fake::start("t-race");
+    let session = fake.session();
+    let mut clients: Vec<_> = (0..2).map(|_| fake.connect()).collect();
+    let opened: Vec<serde_json::Value> = std::thread::scope(|scope| {
+        let handles: Vec<_> = clients
+            .iter_mut()
+            .map(|client| {
+                let session = session.clone();
+                scope.spawn(move || client.request("chat_open", json!({"session": session})))
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for answer in &opened {
+        assert!(answer.get("error").is_none(), "{answer}");
+    }
+    assert_eq!(fake.calls("thread/resume").len(), 1, "one worker for both");
+    // Both get the events of the one connection.
+    fake.push(
+        json!({"method": "item/completed", "params": {"threadId": "t-race", "turnId": "u",
+        "item": {"type": "agentMessage", "id": "a", "text": "hola"}}}),
+    );
+    for client in &mut clients {
+        assert_eq!(client.event("chat_item")["item"]["text"], "hola");
+    }
+}

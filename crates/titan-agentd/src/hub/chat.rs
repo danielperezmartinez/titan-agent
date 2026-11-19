@@ -43,7 +43,11 @@ pub(super) enum Command {
 pub(super) struct ChatEntry {
     viewers: HashSet<u64>,
     tx: Sender<Command>,
+    /// Which worker it is, so that a worker that ends only removes its own.
+    generation: u64,
 }
+
+static GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 impl Hub {
     /// Every `chat_*` request.
@@ -123,24 +127,19 @@ impl Hub {
                 "el chat de las sesiones de Claude Code aún no existe: usa el terminal".into(),
             ));
         }
-        let existing = self.lock().chats.get_mut(session).map(|entry| {
-            entry.viewers.insert(client);
-            entry.tx.clone()
-        });
-        if let Some(tx) = existing {
-            return call(&tx, Command::Snapshot);
-        }
         #[cfg(not(unix))]
         {
-            let _ = (thread, cwd);
-            return Err(("unsupported", "el chat necesita sockets Unix".into()));
+            let _ = (client, thread, cwd);
+            Err(("unsupported", "el chat necesita sockets Unix".into()))
         }
         #[cfg(unix)]
-        self.spawn_chat(client, session, thread, cwd)
+        self.open_or_join(client, session, thread, cwd)
     }
 
+    /// Joins the chat if it is open (or opening), or reserves it and starts
+    /// its worker, in one step: two clients never start two workers.
     #[cfg(unix)]
-    fn spawn_chat(
+    fn open_or_join(
         self: &Arc<Self>,
         client: u64,
         session: &str,
@@ -149,26 +148,64 @@ impl Hub {
     ) -> Result<Value, Failure> {
         let socket = crate::codex::socket_path(&self.config.codex).map_err(|e| ("codex", e))?;
         let (tx, rx) = mpsc::channel();
+        let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let joined = {
+            let mut state = self.lock();
+            match state.chats.entry(session.to_string()) {
+                std::collections::hash_map::Entry::Occupied(mut entry) => {
+                    entry.get_mut().viewers.insert(client);
+                    Some(entry.get().tx.clone())
+                }
+                std::collections::hash_map::Entry::Vacant(entry) => {
+                    entry.insert(ChatEntry {
+                        viewers: HashSet::from([client]),
+                        tx,
+                        generation,
+                    });
+                    None
+                }
+            }
+        };
+        if let Some(tx) = joined {
+            // Answered once it is open (the worker reads its commands then).
+            return call(&tx, Command::Snapshot);
+        }
         let (ready_tx, ready_rx) = mpsc::channel();
-        self.lock().chats.insert(
-            session.to_string(),
-            ChatEntry {
-                viewers: HashSet::from([client]),
-                tx: tx.clone(),
-            },
-        );
         let hub = Arc::clone(self);
         let key = session.to_string();
         std::thread::spawn(move || {
-            worker::run(hub, key, thread, cwd, socket, rx, ready_tx);
+            worker::run(hub, key, generation, thread, cwd, socket, rx, ready_tx);
         });
-        let opened = ready_rx
+        ready_rx
             .recv_timeout(ANSWER_LIMIT)
-            .unwrap_or_else(|_| Err(("codex", "Codex no respondió".into())));
-        if opened.is_err() {
-            self.lock().chats.remove(session);
+            .unwrap_or_else(|_| Err(("codex", "Codex no respondió".into())))
+    }
+
+    /// A worker ended: its chat goes away (if it is still its own) and
+    /// the clients that had it open learn why.
+    pub(super) fn chat_worker_gone(&self, session: &str, generation: u64, reason: Option<String>) {
+        let mut state = self.lock();
+        if state
+            .chats
+            .get(session)
+            .is_none_or(|entry| entry.generation != generation)
+        {
+            return;
         }
-        opened
+        if let Some(entry) = state.chats.remove(session)
+            && let Some(reason) = reason
+        {
+            let event = Event::ChatState(titan_agent_core::chat::ChatState {
+                session: session.to_string(),
+                status: titan_agent_core::chat::ChatStatus::Unreadable,
+                detail: Some(reason),
+                ..Default::default()
+            });
+            let message = ServerMessage::Event(event);
+            for viewer in &entry.viewers {
+                send_to(&state, *viewer, message.clone());
+            }
+        }
     }
 
     /// The folder of the Codex thread `id`, if Codex knows that thread.
@@ -178,14 +215,17 @@ impl Hub {
             let socket = crate::codex::socket_path(&self.config.codex).map_err(|e| ("codex", e))?;
             let mut client =
                 crate::codex::CodexClient::connect(&socket).map_err(|e| ("codex", e))?;
-            if let Ok(thread) = client.thread(id)
-                && thread.get("id").and_then(Value::as_str) == Some(id)
-            {
-                return Ok(thread
-                    .get("cwd")
-                    .and_then(Value::as_str)
-                    .unwrap_or_default()
-                    .to_string());
+            match client.thread(id) {
+                Ok(thread) if thread.get("id").and_then(Value::as_str) == Some(id) => {
+                    return Ok(thread
+                        .get("cwd")
+                        .and_then(Value::as_str)
+                        .unwrap_or_default()
+                        .to_string());
+                }
+                // Codex could not be asked: that is not «it does not exist».
+                Err(crate::codex::ReadError::Transport(error)) => return Err(("codex", error)),
+                _ => {}
             }
         }
         let _ = id;

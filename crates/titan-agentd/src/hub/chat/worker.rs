@@ -27,6 +27,8 @@ const REQUEST_LIMIT: Duration = Duration::from_secs(30);
 const HISTORY_TURNS: u64 = 20;
 /// Files given for `@`, at most.
 const FILES_LIMIT: usize = 20;
+/// Messages handled between two looks at the commands.
+const BATCH: usize = 200;
 
 type Socket = tungstenite::WebSocket<UnixStream>;
 
@@ -74,23 +76,28 @@ fn uuid() -> String {
 
 /// Opens the chat (answering `ready` with its snapshot or the error) and
 /// then serves it until it is closed.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn run(
     hub: Arc<Hub>,
     session: String,
+    generation: u64,
     thread: String,
     cwd: String,
     socket: PathBuf,
     commands: Receiver<Command>,
     ready: Sender<Result<Value, Failure>>,
 ) {
-    let mut worker = match Worker::open(hub, session, thread, cwd, &socket) {
+    let opened = Worker::open(Arc::clone(&hub), session.clone(), thread, cwd, &socket);
+    let mut worker = match opened {
         Ok(worker) => worker,
         Err(error) => {
             let _ = ready.send(Err(("codex", error)));
+            hub.chat_worker_gone(&session, generation, None);
             return;
         }
     };
     let _ = ready.send(Ok(worker.snapshot()));
+    let mut lost = None;
     loop {
         match commands.recv_timeout(Duration::from_millis(30)) {
             Ok(Command::Close) => break,
@@ -98,11 +105,15 @@ pub(super) fn run(
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => break,
         }
-        if worker.pump().is_err() {
+        if let Err(error) = worker.pump() {
+            lost = Some(format!("se perdió la conexión con Codex: {error}"));
             break;
         }
     }
-    worker.close();
+    if lost.is_none() {
+        worker.close();
+    }
+    hub.chat_worker_gone(&session, generation, lost);
 }
 
 impl Worker {
@@ -233,8 +244,10 @@ impl Worker {
     }
 
     /// Handles what Codex sent: what was kept and what is waiting.
+    /// In batches, so that the commands are served even if Codex never
+    /// stops writing.
     fn pump(&mut self) -> Result<(), String> {
-        loop {
+        for _ in 0..BATCH {
             let message = match self.pending.pop_front() {
                 Some(message) => message,
                 None => match self.read()? {
@@ -244,6 +257,7 @@ impl Worker {
             };
             self.message(&message);
         }
+        Ok(())
     }
 
     fn message(&mut self, message: &Value) {
@@ -364,7 +378,8 @@ impl Worker {
     /// Always through the official queue: it starts at once when the
     /// thread is free, and waits for the turn in progress otherwise.
     fn send_message(&mut self, text: &str) -> Result<Value, String> {
-        let skills = self.skills().unwrap_or(Value::Null);
+        // Without the skills, a `$skill` would go without its input.
+        let skills = self.skills()?;
         let mut input = vec![json!({"type": "text", "text": text})];
         input.extend(skill_inputs(text, &skills));
         let thread = self.thread.clone();
@@ -423,13 +438,10 @@ impl Worker {
         let arg = |key: &str| args.get(key).cloned().unwrap_or_default();
         let (method, params) = match command {
             "compact" => ("thread/compact/start", json!({"threadId": thread})),
-            "model" => {
-                self.model = arg("model");
-                (
-                    "thread/settings/update",
-                    json!({"threadId": thread, "model": arg("model")}),
-                )
-            }
+            "model" => (
+                "thread/settings/update",
+                json!({"threadId": thread, "model": arg("model")}),
+            ),
             "mode" => (
                 "thread/settings/update",
                 json!({"threadId": thread, "collaborationMode": {
@@ -441,9 +453,12 @@ impl Worker {
             ),
             other => return Err(("bad_request", format!("comando desconocido: {other}"))),
         };
-        self.request(method, params)
-            .map(|_| json!({}))
-            .map_err(|error| ("codex", error))
+        let done = self.request(method, params);
+        // Only once Codex took it: `mode` needs the thread's model.
+        if done.is_ok() && command == "model" {
+            self.model = arg("model");
+        }
+        done.map(|_| json!({})).map_err(|error| ("codex", error))
     }
 
     fn close(mut self) {

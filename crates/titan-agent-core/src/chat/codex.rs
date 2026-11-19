@@ -79,8 +79,9 @@ fn item_kind(item: &Value) -> Option<ChatItemKind> {
             ),
         },
         "commandExecution" => ChatItemKind::Command {
-            command: unwrap_shell(item.get("command").and_then(Value::as_str).unwrap_or(""))
-                .to_string(),
+            command: clip_text(unwrap_shell(
+                item.get("command").and_then(Value::as_str).unwrap_or(""),
+            )),
             exit_code: item.get("exitCode").and_then(Value::as_i64),
         },
         "fileChange" => {
@@ -240,7 +241,7 @@ impl CodexChat {
                         .into_iter()
                         .flatten()
                         .map(|step| PlanStep {
-                            text: text_of(step.get("step")),
+                            text: clip_text(&text_of(step.get("step"))),
                             status: plan_status(
                                 step.get("status").and_then(Value::as_str).unwrap_or(""),
                             ),
@@ -338,7 +339,7 @@ impl CodexChat {
             turn,
             done: true,
             kind: ChatItemKind::Note {
-                text: answer_note(answer),
+                text: clip_text(&answer_note(answer)),
             },
         };
         let note = self.put(note);
@@ -406,8 +407,9 @@ impl CodexChat {
         let optional = |key: &str| params.get(key).and_then(Value::as_str).map(str::to_string);
         let kind = match method {
             "item/commandExecution/requestApproval" => RequestKind::Command {
-                command: unwrap_shell(params.get("command").and_then(Value::as_str).unwrap_or(""))
-                    .to_string(),
+                command: clip_text(unwrap_shell(
+                    params.get("command").and_then(Value::as_str).unwrap_or(""),
+                )),
                 cwd: optional("cwd"),
                 reason: optional("reason"),
             },

@@ -138,3 +138,21 @@ pub fn accept(trigger: &Trigger, cursor: usize, action: &MenuAction) -> Accept {
         },
     }
 }
+
+/// The rows shown of a menu whose selection is `selection`, at most `rows`
+/// of them: the window follows the selection.
+pub fn window(selection: &Selection, rows: usize) -> Range<usize> {
+    let shown = rows.min(selection.len);
+    let start = selection
+        .index
+        .saturating_sub(shown.saturating_sub(1))
+        .min(selection.len - shown);
+    start..start + shown
+}
+
+/// Whether `trigger` still opens the menu with this text and cursor (the
+/// cursor may have moved away without the text changing).
+pub fn still_open(trigger: &Trigger, text: &str, cursor: usize) -> bool {
+    self::trigger(text, cursor)
+        .is_some_and(|now| now.kind == trigger.kind && now.start == trigger.start)
+}
