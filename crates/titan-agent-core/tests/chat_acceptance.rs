@@ -7,6 +7,7 @@ use titan_agent_core::chat::*;
 use titan_agent_core::protocol::{
     ChatFilesResult, ChatMenuResult, ChatSendResult, ChatSnapshot, Event, Request,
 };
+use titan_agent_core::team::{EventKind, TeamEvent, TeamInfo, TeamRun};
 
 #[test]
 fn wire_contract_and_unicode_limits() {
@@ -103,8 +104,57 @@ fn wire_contract_and_unicode_limits() {
     );
 }
 
-// C13 is pending clarification: the contract returns TeamRun from
-// TeamRun::from_events, but compilation reports Option<TeamRun>.
+#[test]
+fn monitor_user_turns_become_feed_messages_from_the_user_to_each_role() {
+    let mut events = vec![TeamEvent {
+        v: 1,
+        ts_ms: 1,
+        task: "t".into(),
+        director_session: None,
+        kind: EventKind::TaskCreated {
+            base: "main".into(),
+            base_commit: "abc".into(),
+            branch: "b".into(),
+            worktree: "w".into(),
+            team: TeamInfo::default(),
+        },
+    }];
+    let messages = [
+        ("reviewer", "Please check the proposed change"),
+        ("builder", "Please update the sample"),
+    ];
+    for (index, (role, text)) in messages.iter().enumerate() {
+        events.push(TeamEvent {
+            v: 1,
+            ts_ms: 2 + index as i64,
+            task: "t".into(),
+            director_session: None,
+            kind: EventKind::UserTurn {
+                role: (*role).into(),
+                thread_id: None,
+                turns: 1,
+                text: (*text).into(),
+                commit: None,
+                changed_files: vec![],
+            },
+        });
+    }
+    let run = TeamRun::from_events(&events).expect("valid task_created starts a team run");
+    for (role, text) in messages {
+        assert_eq!(
+            run.feed
+                .iter()
+                .filter(|item| {
+                    item.from.as_deref() == Some("tú")
+                        && item.to.as_deref() == Some(role)
+                        && item.text == text
+                })
+                .count(),
+            1,
+            "each user turn must appear once with its author, recipient and original text"
+        );
+    }
+}
 
 fn notification(method: &str, params: Value) -> Value {
     json!({"method":method,"params":params})
