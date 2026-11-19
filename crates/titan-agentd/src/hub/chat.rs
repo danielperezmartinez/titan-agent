@@ -1,17 +1,268 @@
 //! The chats of the sessions (docs/Decisiones/ADR-0012): for Codex, one
 //! subscribed connection to the shared app-server per open chat, whatever
-//! the number of clients that opened it.
+//! the number of clients that opened it ([`worker`]). This side routes the
+//! `chat_*` requests to it and sends its events to the clients that have
+//! the chat open.
 
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
+use std::sync::mpsc::{self, Sender};
+use std::time::Duration;
 
-use titan_agent_core::protocol::Request;
+use serde_json::{Value, json};
+use titan_agent_core::chat::ChatAnswer;
+use titan_agent_core::protocol::{ChatFilesResult, ChatMenuResult, Event, Request, ServerMessage};
+use titan_agent_core::session::AgentCli;
 
-use super::Hub;
+use super::{Hub, send_to};
+
+#[cfg(unix)]
+mod worker;
+
+/// How long a request waits for the chat's connection to answer.
+const ANSWER_LIMIT: Duration = Duration::from_secs(60);
+
+/// An error answer: `(code, message)`.
+pub(super) type Failure = (&'static str, String);
+type Reply<T> = Sender<Result<T, Failure>>;
+
+/// What a chat's worker is asked to do.
+pub(super) enum Command {
+    Snapshot(Reply<Value>),
+    Send(String, Reply<Value>),
+    Unqueue(String, Reply<Value>),
+    Interrupt(Reply<Value>),
+    Answer(String, ChatAnswer, Reply<Value>),
+    Menu(Reply<Value>),
+    Run(String, BTreeMap<String, String>, Reply<Value>),
+    Files(String, Reply<Value>),
+    Close,
+}
+
+/// An open chat: who has it open and its worker.
+pub(super) struct ChatEntry {
+    viewers: HashSet<u64>,
+    tx: Sender<Command>,
+}
 
 impl Hub {
     /// Every `chat_*` request.
     pub(super) fn chat_request(self: &Arc<Self>, client: u64, id: Option<u64>, request: Request) {
-        let _ = (client, id, request);
-        todo!()
+        let answer = match request {
+            Request::ChatOpen { session } => self.chat_open(client, &session),
+            Request::ChatClose { session } => {
+                self.chat_close(client, &session);
+                Ok(json!({}))
+            }
+            Request::ChatSend { session, text } => {
+                if text.trim().is_empty() {
+                    Err(("bad_request", "el mensaje está vacío".into()))
+                } else {
+                    self.ask(client, &session, |reply| Command::Send(text, reply))
+                }
+            }
+            Request::ChatUnqueue { session, id } => {
+                self.ask(client, &session, |reply| Command::Unqueue(id, reply))
+            }
+            Request::ChatInterrupt { session } => self.ask(client, &session, Command::Interrupt),
+            Request::ChatAnswer {
+                session,
+                request,
+                answer,
+            } => self.ask(client, &session, |reply| {
+                Command::Answer(request, answer, reply)
+            }),
+            Request::ChatMenu { session } => self.ask(client, &session, Command::Menu),
+            Request::ChatCommand {
+                session,
+                command,
+                args,
+            } => self.ask(client, &session, |reply| Command::Run(command, args, reply)),
+            Request::ChatFiles { session, query } => {
+                self.ask(client, &session, |reply| Command::Files(query, reply))
+            }
+            _ => return,
+        };
+        if let Some(id) = id {
+            let state = self.lock();
+            send_to(
+                &state,
+                client,
+                match answer {
+                    Ok(result) => ServerMessage::result(id, &result),
+                    Err((code, message)) => ServerMessage::error(id, code, message),
+                },
+            );
+        }
     }
+
+    fn chat_open(self: &Arc<Self>, client: u64, session: &str) -> Result<Value, Failure> {
+        let known = self
+            .lock()
+            .sessions
+            .iter()
+            .find(|s| s.key == session)
+            .map(|s| (s.agent, s.cli_id.clone(), s.cwd.clone()));
+        let (agent, thread, cwd) = match known {
+            Some(found) => found,
+            // A Codex thread that is not listed (not loaded and older than
+            // the recent window, like a role's thread in the monitor):
+            // Codex says whether it exists.
+            None => match session.strip_prefix("cx:") {
+                Some(id) => (
+                    AgentCli::Codex,
+                    id.to_string(),
+                    self.codex_cwd(id, session)?,
+                ),
+                None => return Err(("not_found", format!("no existe la sesión {session}"))),
+            },
+        };
+        if agent != AgentCli::Codex {
+            return Err((
+                "unsupported",
+                "el chat de las sesiones de Claude Code aún no existe: usa el terminal".into(),
+            ));
+        }
+        let existing = self.lock().chats.get_mut(session).map(|entry| {
+            entry.viewers.insert(client);
+            entry.tx.clone()
+        });
+        if let Some(tx) = existing {
+            return call(&tx, Command::Snapshot);
+        }
+        #[cfg(not(unix))]
+        {
+            let _ = (thread, cwd);
+            return Err(("unsupported", "el chat necesita sockets Unix".into()));
+        }
+        #[cfg(unix)]
+        self.spawn_chat(client, session, thread, cwd)
+    }
+
+    #[cfg(unix)]
+    fn spawn_chat(
+        self: &Arc<Self>,
+        client: u64,
+        session: &str,
+        thread: String,
+        cwd: String,
+    ) -> Result<Value, Failure> {
+        let socket = crate::codex::socket_path(&self.config.codex).map_err(|e| ("codex", e))?;
+        let (tx, rx) = mpsc::channel();
+        let (ready_tx, ready_rx) = mpsc::channel();
+        self.lock().chats.insert(
+            session.to_string(),
+            ChatEntry {
+                viewers: HashSet::from([client]),
+                tx: tx.clone(),
+            },
+        );
+        let hub = Arc::clone(self);
+        let key = session.to_string();
+        std::thread::spawn(move || {
+            worker::run(hub, key, thread, cwd, socket, rx, ready_tx);
+        });
+        let opened = ready_rx
+            .recv_timeout(ANSWER_LIMIT)
+            .unwrap_or_else(|_| Err(("codex", "Codex no respondió".into())));
+        if opened.is_err() {
+            self.lock().chats.remove(session);
+        }
+        opened
+    }
+
+    /// The folder of the Codex thread `id`, if Codex knows that thread.
+    fn codex_cwd(&self, id: &str, session: &str) -> Result<String, Failure> {
+        #[cfg(unix)]
+        {
+            let socket = crate::codex::socket_path(&self.config.codex).map_err(|e| ("codex", e))?;
+            let mut client =
+                crate::codex::CodexClient::connect(&socket).map_err(|e| ("codex", e))?;
+            if let Ok(thread) = client.thread(id)
+                && thread.get("id").and_then(Value::as_str) == Some(id)
+            {
+                return Ok(thread
+                    .get("cwd")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string());
+            }
+        }
+        let _ = id;
+        Err(("not_found", format!("no existe la sesión {session}")))
+    }
+
+    fn chat_close(&self, client: u64, session: &str) {
+        let mut state = self.lock();
+        let last = state.chats.get_mut(session).is_some_and(|entry| {
+            entry.viewers.remove(&client);
+            entry.viewers.is_empty()
+        });
+        if last && let Some(entry) = state.chats.remove(session) {
+            let _ = entry.tx.send(Command::Close);
+        }
+    }
+
+    /// Closes the chats a client that left had open.
+    pub(super) fn chat_client_gone(&self, client: u64) {
+        let sessions: Vec<String> = self.lock().chats.keys().cloned().collect();
+        for session in sessions {
+            self.chat_close(client, &session);
+        }
+    }
+
+    /// Hands a request to the chat's worker and waits for its answer.
+    fn ask(
+        &self,
+        client: u64,
+        session: &str,
+        command: impl FnOnce(Reply<Value>) -> Command,
+    ) -> Result<Value, Failure> {
+        let tx = {
+            let state = self.lock();
+            match state.chats.get(session) {
+                Some(entry) if entry.viewers.contains(&client) => entry.tx.clone(),
+                _ => {
+                    return Err((
+                        "chat_closed",
+                        format!("el chat de {session} no está abierto"),
+                    ));
+                }
+            }
+        };
+        call(&tx, command)
+    }
+
+    /// Sends `event` to every client that has the chat of `session` open.
+    pub(super) fn chat_broadcast(&self, session: &str, event: Event) {
+        let state = self.lock();
+        let Some(entry) = state.chats.get(session) else {
+            return;
+        };
+        let message = ServerMessage::Event(event);
+        for viewer in &entry.viewers {
+            send_to(&state, *viewer, message.clone());
+        }
+    }
+}
+
+fn call(
+    tx: &Sender<Command>,
+    command: impl FnOnce(Reply<Value>) -> Command,
+) -> Result<Value, Failure> {
+    let (reply, answer) = mpsc::channel();
+    tx.send(command(reply))
+        .map_err(|_| ("codex", "la conexión con Codex se cerró".to_string()))?;
+    answer
+        .recv_timeout(ANSWER_LIMIT)
+        .unwrap_or_else(|_| Err(("codex", "Codex no respondió".into())))
+}
+
+/// The answers of the worker as JSON, for [`call`].
+pub(super) fn menu_result(entries: Vec<titan_agent_core::chat::MenuEntry>) -> Value {
+    serde_json::to_value(ChatMenuResult { entries }).unwrap_or(Value::Null)
+}
+
+pub(super) fn files_result(files: Vec<String>) -> Value {
+    serde_json::to_value(ChatFilesResult { files }).unwrap_or(Value::Null)
 }

@@ -99,6 +99,8 @@ struct State {
     projects: ProjectStore,
     /// Each source (Claude Code, Codex) has reported at least once.
     reported: [bool; 2],
+    /// Open chats, by session key (ADR-0012).
+    chats: HashMap<String, chat::ChatEntry>,
 }
 
 /// A session launched by this daemon (ADR-0002).
@@ -167,6 +169,7 @@ impl Hub {
                 quotas: HashMap::new(),
                 projects,
                 reported: [false; 2],
+                chats: HashMap::new(),
             }),
         })
     }
@@ -270,6 +273,7 @@ impl Hub {
     }
 
     pub fn remove_client(self: &Arc<Self>, id: u64) {
+        self.chat_client_gone(id);
         {
             let mut state = self.lock();
             state.clients.remove(&id);
