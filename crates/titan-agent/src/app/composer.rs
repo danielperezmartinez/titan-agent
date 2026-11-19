@@ -571,7 +571,7 @@ impl Element for ComposerElement {
         let font_size = px(FONT_SIZE);
         let line_height = px(LINE_HEIGHT);
         let (text, text_color): (SharedString, _) = if empty {
-            (input.placeholder.clone(), hsla(theme::MUTE))
+            (input.placeholder.clone(), hsla(theme::STONE))
         } else {
             (content.text.clone().into(), hsla(theme::BODY))
         };

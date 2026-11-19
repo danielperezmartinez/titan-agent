@@ -142,9 +142,9 @@ pub(super) fn item_block(
                 None => theme::MUTE,
             };
             let code = match exit_code {
-                Some(code) => format!(" · código {code}"),
+                Some(code) => format!("· código {code}"),
                 None if item.done => String::new(),
-                None => " · en curso".into(),
+                None => "· en curso".into(),
             };
             compact
                 .child(
@@ -251,7 +251,11 @@ fn answer_button(id: String, label: &'static str, primary: bool, danger: bool) -
         } else {
             hairline()
         })
-        .when(primary, |d| d.bg(color(theme::SURFACE)))
+        .bg(color(if primary {
+            theme::SURFACE
+        } else {
+            theme::CANVAS
+        }))
         .text_size(px(12.))
         .text_color(color(if danger {
             theme::DANGER
@@ -507,7 +511,7 @@ pub(super) fn menu_overlay(
 ) -> Div {
     let mut menu = div()
         .absolute()
-        .bottom(px(96.))
+        .bottom(px(114.))
         .left(px(16.))
         .w(px(560.))
         .py(px(4.))
@@ -552,11 +556,15 @@ pub(super) fn menu_overlay(
                 .px(px(12.))
                 .py(px(5.))
                 .cursor_pointer()
-                .when(on, |d| {
-                    d.bg(color(theme::SURFACE))
-                        .border_l_2()
-                        .border_color(color(theme::ACCENT))
+                // Every row has the bar's room, so the chosen one does not
+                // move its text.
+                .border_l_2()
+                .border_color(if on {
+                    color(theme::ACCENT)
+                } else {
+                    gpui::rgba(0)
                 })
+                .when(on, |d| d.bg(color(theme::SURFACE)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     let shown = this
                         .chat

@@ -15,7 +15,7 @@ use gpui::{
 use serde_json::json;
 use titan_agent::chat::{ChatView, field_hint, status_line};
 use titan_agent::composer_menu::{self, Accept, Selection as MenuSelection, Trigger, TriggerKind};
-use titan_agent_core::chat::{ChatAnswer, ChatStatus, MenuAction, MenuEntry};
+use titan_agent_core::chat::{ChatAnswer, ChatItemKind, ChatStatus, MenuAction, MenuEntry};
 use titan_agent_core::discovery::codex_session;
 use titan_agent_core::protocol::{
     ChatFilesResult, ChatMenuResult, ChatSnapshot, ErrorBody, Event, Request,
@@ -519,9 +519,20 @@ impl MainView {
             )
         });
         let agent = session.agent;
+        // One «pensando…» per stretch of the agent's activity: the
+        // reasoning between two messages folds into the first one.
+        let mut thinking = false;
         let blocks: Vec<AnyElement> = view
             .items
             .iter()
+            .filter(|item| match item.kind {
+                ChatItemKind::Reasoning { .. } => !std::mem::replace(&mut thinking, true),
+                ChatItemKind::User { .. } | ChatItemKind::Agent { .. } => {
+                    thinking = false;
+                    true
+                }
+                _ => true,
+            })
             .map(|item| item_block(item, agent, &model, &expanded, cx))
             .collect();
         let requests: Vec<AnyElement> = view
@@ -551,6 +562,7 @@ impl MainView {
                             .overflow_hidden()
                             .text_ellipsis()
                             .whitespace_nowrap()
+                            .text_color(color(theme::BODY))
                             .child(message.text.replace('\n', " ")),
                     )
                     .child(
