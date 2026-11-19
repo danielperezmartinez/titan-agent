@@ -5,7 +5,7 @@ Resumen: 'Versión 0.8.0, después de la 0.7.0 (que trae la vista «conversació
 Decisiones: 'Investigación y diseño con el usuario el 2026-11-17 (sesión «chat-sesion», lanzada desde control-3b): Codex y Claude a la vez; titan-team con cliente JSON-RPC propio (ADR-0013); rol ocupado → cola oficial; previa y decisión visual; ADR-0012 y ADR-0013 aceptadas por el usuario el mismo día; decisión visual aceptada tras revisar la previa; un solo campo de texto para «Nueva sesión» y el chat; menú `/`; diffs, permisos, preguntas y planes en el chat. Al diseñar la 0.7.0 (mismo día) el usuario decidió que el chat va en la 0.8.0, sobre la estructura de la 0.7.0. La versión se acuerda en cada PR.'
 Bloqueada: []
 Fecha de creación: 2026-11-17T23:30:00+01:00
-Última modificación: 2026-11-19T21:10:00+01:00
+Última modificación: 2026-11-19T23:45:00+01:00
 ---
 
 # Chat de sesión con Codex y Claude Code
@@ -494,6 +494,136 @@ de 4) y la decisión visual «Conversación de sesión y campo de texto común»
    flota sobre el campo en `surface-elevated` con `hairline-strong`, filas
    con nombre y descripción `mute`, títulos de grupo, la fila elegida
    marcada con la barra `accent`.
+
+## PR 2 · Resultado (rama `feat/chat-codex`, versión 0.8.1)
+
+**Hecho**: chat de las sesiones de Codex. El núcleo tiene los tipos y la
+conversión (`chat.rs`, `chat/codex.rs`) y el protocolo `chat_*` (anotado en
+ADR-0007). El daemon abre una conexión suscrita por chat abierto
+(`hub/chat.rs`, `hub/chat/worker.rs`), y **cada envío va por la cola
+oficial**. La interfaz tiene modelos puros (`titan_agent::chat`,
+`composer_menu`, `conversation`) y la vista (`app/chat_view.rs`,
+`app/chat_blocks.rs`), que sustituye a `thread_view.rs`: el clic en un rol
+del monitor abre su chat. Los turnos del usuario salen en el feed del
+monitor. La previa `Conversacion.dc.html` va integrada. El kit de demo trae
+las escenas del chat, y `scripts/demo/chat-real.sh` sirve para probarlo con
+el Codex real.
+
+**Tests**: 12 de aceptación de Sol en los `chat_acceptance.rs` del núcleo,
+del daemon y de la interfaz (turnos 1 y 2; el 2 añadió C13). Además, tests
+propios: unitarios del convertidor, 4 del daemon (`tests/chat.rs`: el falso,
+desconexión, hilo desconocido y dos aperturas simultáneas) y 4 de modelos
+puros (`tests/chat_models.rs`). El app-server falso programable está en
+`crates/titan-agentd/tests/support/mod.rs`.
+
+**Revisión de Sol** (high, `--gate`): `changes_requested`, 7 mayores y 5
+menores. Decisiones:
+
+| Hallazgo | Decisión |
+| --- | --- |
+| Dos aperturas a la vez crean dos conexiones | Aceptado: reserva atómica de la entrada; test de dos aperturas simultáneas |
+| Eventos posteriores al snapshot perdidos | Aceptado: la ventana guarda los que llegan antes de la respuesta y los aplica sobre el snapshot |
+| Un chat cuya conexión cae queda inservible | Aceptado: la entrada se retira (solo la del propio hilo) y los clientes reciben `chat_state` `unreadable` con el motivo |
+| Un Codex que no para de escribir bloquea los comandos | Aceptado: lotes de 200 mensajes entre comandos |
+| El menú aceptado con el cursor fuera de su disparador provoca un pánico | Aceptado: `still_open` antes de aceptar, con test |
+| `[t]` de un rol no listado no abre terminal | Aceptado: se crea y adjunta el terminal al pulsar `[t]` |
+| Lógica de la vista sin modelo puro | Aceptado en parte: `question_answers`, `window`, `still_open` y `field_hint` puros y probados; el mapeo de teclas del campo sigue en `composer.rs` (cinco teclas) |
+| Menú de más de 9 filas | Aceptado: la ventana de filas sigue a la selección |
+| `clip_text` en órdenes, plan y notas | Aceptado |
+| Error de `skills/list` ignorado al enviar | Aceptado: sale como error `codex` |
+| Modelo local cambiado antes de la respuesta | Aceptado |
+| Error de transporte tratado como `not_found` | Aceptado: sale como `codex` |
+
+**Evaluador visual** (subagente de Opus nuevo, 2 rondas). Notas de la ronda 1:
+3, 3, 4, 3, 4. Notas de la ronda 2: 3, 4, 4, 4, 4. Corregido:
+- líneas compactas para la actividad del agente;
+- marcadores de la línea de estado y `[x] detener` a la derecha;
+- ayuda del campo según el estado y en stone;
+- teclas del menú en la línea de estado, y el menú ya no la tapa;
+- un solo «pensando…» por tramo;
+- botones secundarios sobre canvas;
+- texto de la cola en body;
+- la fila elegida del menú no desplaza el texto;
+- ruta de `edita` en body.
+
+**Aplazado** (anotado para la PR 3 o siguiente):
+- un solo bloque por turno con un único prefijo;
+- interpretar markdown;
+- cursor de bloque;
+- `[^]` en el diff de la petición;
+- `[>]` junto al prefijo mientras trabaja;
+- escenas de plan, diff desplegado y petición respondida.
+
+**Verificación** (local, 2026-11-19):
+- fmt, clippy `-D warnings` y `cargo test --workspace` en verde, 272 tests;
+- gitleaks en cada commit;
+- capturas del kit de demo (7 escenas, PID comprobado);
+- prueba con el Codex real en un daemon aparte (socket y configuración
+  propios, hilo de prueba de luna borrado): abrir con historial, enviar
+  (sale `started` y arranca ya por la cola), respuesta en streaming,
+  `working` → `idle`, menú (84 entradas reales) y `@`.
+
+**Métricas PR 2** (de 21:10 a 23:40, con una pausa por el límite de uso):
+- **Claude (Opus)**: unas 130 respuestas, 180 k de salida y 73 M de lectura
+  de caché; 2 subagentes evaluadores (85 k y 80 k).
+- **Codex**: Sol tests, 2 turnos (567 k y 778 k de entrada, casi todo en
+  caché; 15 k y 16 k de salida); revisión high, 1,7 M de entrada (1,57 M en
+  caché) y 12 k de salida.
+
+### Carencias del equipo (PR 2)
+
+1. **Una firma copiada de memoria**: el contrato dio `from_events ->
+   TeamRun` y es `Option<TeamRun>`. Sol lo preguntó y costó un turno.
+   *Ajuste*: copiar del código también las firmas de lo que ya existe
+   (la skill ya lo dice; no lo hice).
+2. **Esqueleto sin formatear**: el `fmt` de Sol reformateó código de
+   producción y saltó el aviso de `allowed_paths`. *Propuesta*: `cargo fmt`
+   antes del commit del esqueleto (añadirlo a la skill).
+3. **Una carrera en los tests del daemon** (abrir el chat antes de que el
+   daemon descubra la sesión) destapó un caso real: los hilos no listados de
+   los roles. *Propuesta*: ninguna; fue útil.
+4. **El evaluador no puede ver la previa renderizada** (Firefox headless no
+   generó el PNG) y compara con los estilos del HTML. *Propuesta*: guardar
+   capturas de la previa junto a ella en `design/preview/`.
+
+### Prueba a mano (PR 2)
+
+**A. Interacción con datos inventados**: `scripts/demo/demo.sh probar hilo`
+
+1. Se abre el chat del rol de tests (Sol) → la conversación tiene
+   `[v] pensando…`, una orden `$ … · código 0` con el `$` verde y
+   `edita … [v]`; abajo, `[+] libre · se envía ya` y el campo con el foco y
+   la ayuda `escribe a tests · sftp-renombrar… · / comandos…`.
+2. Clic en `[v]` de `edita` → se despliega el diff (`+` verde, `-` rojo);
+   otro clic lo pliega.
+3. Escribe `/m` → el menú flota sobre el campo con modelos, comandos y
+   permisos; ↑↓ mueven la barra; Esc lo cierra sin borrar el texto.
+4. Borra y escribe `Mira @sync` → el menú `@` muestra dos ficheros; Enter
+   inserta `@src/sync/resume.rs ` en el texto.
+5. Clic en «estilos del editor» del árbol → una petición `[?] quiere editar
+   src/editor/sidebar.css` con su diff y cuatro botones; la línea de estado
+   dice `[?] te necesita · responde arriba`.
+6. Clic en `denegar` → la petición desaparece y queda la línea `[ok]
+   respondiste «denegar»`.
+7. Clic en «revisor» → `[+] en cola · Cuando acabes…` con `[x] quitar`, y
+   `[>] trabajando · irá a la cola` con `[x] detener` a la derecha.
+8. `[t] terminal` → se ve el terminal; otro `[t]` vuelve al chat.
+9. Cierra la ventana → la demo se para sola.
+
+**B. Codex real, daemon aparte** (unas pocas llamadas de luna):
+
+1. `scripts/demo/chat-real.sh up` → `Hilo de prueba: <id>`.
+2. `scripts/demo/chat-real.sh abrir` → se abre una ventana aparte; en
+   «otras carpetas», la sesión `prueba-chat` (cx luna). Ábrela → su chat
+   tiene «Di solo: listo para la prueba del chat» y la respuesta.
+3. Escribe `Di solo: hola` y Enter → `trabajando`, la respuesta aparece y
+   vuelve a `libre`.
+4. Escribe `Ejecuta sleep 20 y responde ok` y Enter. Mientras trabaja,
+   `Di solo: después` y Enter → sale `[+] en cola`; al acabar el primero,
+   arranca solo (sin interrumpirlo).
+5. Escribe `/` → modelos, modos y permisos reales; `@not` → `notas.txt`.
+6. Cierra la ventana y `scripts/demo/chat-real.sh down` → borra el hilo y la
+   carpeta.
 
 ## PR 1 · Contrato (titan-team por el app-server)
 
