@@ -4,7 +4,7 @@
 //! rules of how it is painted (status line, prefixes, diff lines, plan
 //! markers). The view only paints this.
 
-use titan_agent_core::chat::{ChatItem, ChatItemKind, ChatState, PlanStatus};
+use titan_agent_core::chat::{ChatItem, ChatItemKind, ChatState, ChatStatus, PlanStatus};
 use titan_agent_core::protocol::{ChatSnapshot, Event};
 use titan_agent_core::session::AgentCli;
 
@@ -20,8 +20,11 @@ pub struct ChatView {
 impl ChatView {
     /// The chat of a `chat_open` answer.
     pub fn from_snapshot(snapshot: ChatSnapshot) -> ChatView {
-        let _ = snapshot;
-        todo!()
+        ChatView {
+            session: snapshot.session,
+            items: snapshot.items,
+            state: snapshot.state,
+        }
     }
 
     /// Folds one event: `chat_item` adds the item or replaces the one with
@@ -30,8 +33,26 @@ impl ChatView {
     /// whether the event was for this chat (another session's, or another
     /// kind of event, changes nothing).
     pub fn apply(&mut self, event: &Event) -> bool {
-        let _ = event;
-        todo!()
+        match event {
+            Event::ChatItem { session, item } if *session == self.session => {
+                match self.items.iter_mut().find(|old| old.id == item.id) {
+                    Some(old) => *old = item.clone(),
+                    None => self.items.push(item.clone()),
+                }
+                true
+            }
+            Event::ChatState(state) if state.session == self.session => {
+                self.state = state.clone();
+                true
+            }
+            Event::ChatRequest { session, request } if *session == self.session => {
+                if !self.state.requests.iter().any(|r| r.id == request.id) {
+                    self.state.requests.push(request.clone());
+                }
+                true
+            }
+            _ => false,
+        }
     }
 }
 
@@ -41,16 +62,32 @@ impl ChatView {
 /// `solo lectura: sesión interactiva en otro terminal`,
 /// `no se puede leer la conversación con esta versión: usa el terminal`.
 pub fn status_line(state: &ChatState) -> &'static str {
-    let _ = state;
-    todo!()
+    match state.status {
+        ChatStatus::Idle => "libre · se envía ya",
+        ChatStatus::Working => "trabajando · irá a la cola",
+        ChatStatus::Waiting => "te necesita · responde arriba",
+        ChatStatus::ReadOnly => "solo lectura: sesión interactiva en otro terminal",
+        ChatStatus::Unreadable => {
+            "no se puede leer la conversación con esta versión: usa el terminal"
+        }
+    }
 }
 
 /// The author prefix of an item: `tú ›` for the user; `cx <model> ›` or
 /// `cl <model> ›` (by the session's agent) for the agent's text; `None` for
 /// the other kinds, which have no prefix.
 pub fn prefix(kind: &ChatItemKind, agent: AgentCli, model: &str) -> Option<String> {
-    let _ = (kind, agent, model);
-    todo!()
+    match kind {
+        ChatItemKind::User { .. } => Some("tú ›".into()),
+        ChatItemKind::Agent { .. } => {
+            let cli = match agent {
+                AgentCli::Codex => "cx",
+                AgentCli::ClaudeCode => "cl",
+            };
+            Some(format!("{cli} {model} ›"))
+        }
+        _ => None,
+    }
 }
 
 /// How a line of a diff is painted.
@@ -69,12 +106,32 @@ pub enum DiffLine {
 
 /// Each line of `diff` with how it is painted.
 pub fn diff_lines(diff: &str) -> Vec<(DiffLine, &str)> {
-    let _ = diff;
-    todo!()
+    diff.lines()
+        .map(|line| {
+            let kind = if ["diff --git", "index ", "--- ", "+++ "]
+                .iter()
+                .any(|p| line.starts_with(p))
+            {
+                DiffLine::Header
+            } else if line.starts_with("@@") {
+                DiffLine::Hunk
+            } else if line.starts_with('+') {
+                DiffLine::Added
+            } else if line.starts_with('-') {
+                DiffLine::Removed
+            } else {
+                DiffLine::Context
+            };
+            (kind, line)
+        })
+        .collect()
 }
 
 /// The marker of a plan step: `[ ]` pending, `[>]` in progress, `[ok]` done.
 pub fn plan_marker(status: PlanStatus) -> &'static str {
-    let _ = status;
-    todo!()
+    match status {
+        PlanStatus::Pending => "[ ]",
+        PlanStatus::InProgress => "[>]",
+        PlanStatus::Completed => "[ok]",
+    }
 }

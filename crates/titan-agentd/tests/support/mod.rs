@@ -125,7 +125,9 @@ fn serve(stream: UnixStream, conn: usize, shared: Arc<Shared>, stop: Arc<AtomicB
         if method == "thread/unsubscribe" {
             shared.subscribed.lock().unwrap().retain(|c| *c != conn);
         }
-        let Some(id) = message.get("id") else { continue };
+        let Some(id) = message.get("id") else {
+            continue;
+        };
         let answer = match shared.errors.lock().unwrap().get(method) {
             Some(error) => json!({"id": id, "error": {"code": -32600, "message": error}}),
             None => {
@@ -162,11 +164,7 @@ impl Fake {
             ("thread/turns/list", json!({"data": [], "nextCursor": null})),
             ("thread/queue/list", json!({"data": [], "nextCursor": null})),
         ] {
-            shared
-                .results
-                .lock()
-                .unwrap()
-                .insert(method.into(), result);
+            shared.results.lock().unwrap().insert(method.into(), result);
         }
         let listener = UnixListener::bind(root.join("codex.sock")).unwrap();
         listener.set_nonblocking(true).unwrap();
@@ -242,11 +240,7 @@ fi
 
     /// From now on, `method` answers `result`.
     pub fn answer(&self, method: &str, result: Value) {
-        self.shared
-            .errors
-            .lock()
-            .unwrap()
-            .remove(method);
+        self.shared.errors.lock().unwrap().remove(method);
         self.shared
             .results
             .lock()

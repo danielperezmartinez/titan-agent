@@ -33,8 +33,27 @@ pub struct Trigger {
 ///   before it, or the start) starts with `@`;
 /// - otherwise `None`.
 pub fn trigger(text: &str, cursor: usize) -> Option<Trigger> {
-    let _ = (text, cursor);
-    todo!()
+    let before = text.get(..cursor)?;
+    if let Some(query) = before.strip_prefix('/')
+        && !query.contains(char::is_whitespace)
+    {
+        return Some(Trigger {
+            kind: TriggerKind::Slash,
+            start: 0,
+            query: query.to_string(),
+        });
+    }
+    let start = before
+        .char_indices()
+        .rev()
+        .find(|(_, c)| c.is_whitespace())
+        .map_or(0, |(i, c)| i + c.len_utf8());
+    let query = before[start..].strip_prefix('@')?;
+    Some(Trigger {
+        kind: TriggerKind::At,
+        start,
+        query: query.to_string(),
+    })
 }
 
 /// The entries that match `query`, by index in `labels`: without case,
@@ -42,8 +61,19 @@ pub fn trigger(text: &str, cursor: usize) -> Option<Trigger> {
 /// the query, then those that contain it, each group in the given order. An
 /// empty query keeps them all.
 pub fn filter(labels: &[&str], query: &str) -> Vec<usize> {
-    let _ = (labels, query);
-    todo!()
+    let query = query.to_lowercase();
+    let bare = |label: &str| {
+        label
+            .strip_prefix(['/', '$', '@'])
+            .unwrap_or(label)
+            .to_lowercase()
+    };
+    let starts = (0..labels.len()).filter(|&i| bare(labels[i]).starts_with(&query));
+    let contains = (0..labels.len()).filter(|&i| {
+        let label = bare(labels[i]);
+        !label.starts_with(&query) && label.contains(&query)
+    });
+    starts.chain(contains).collect()
 }
 
 /// The highlighted row of a menu of `len` rows; ↑ and ↓ wrap around.
@@ -59,11 +89,15 @@ impl Selection {
     }
 
     pub fn up(&mut self) {
-        todo!()
+        if self.len > 0 {
+            self.index = (self.index + self.len - 1) % self.len;
+        }
     }
 
     pub fn down(&mut self) {
-        todo!()
+        if self.len > 0 {
+            self.index = (self.index + 1) % self.len;
+        }
     }
 }
 
@@ -87,6 +121,20 @@ pub enum Accept {
 /// Accepting `action` with `trigger` open and the cursor at `cursor`: the
 /// range is always `trigger.start..cursor`.
 pub fn accept(trigger: &Trigger, cursor: usize, action: &MenuAction) -> Accept {
-    let _ = (trigger, cursor, action);
-    todo!()
+    let range = trigger.start..cursor;
+    match action {
+        MenuAction::Insert { text } => Accept::Replace {
+            range,
+            text: text.clone(),
+        },
+        MenuAction::Command { command, args } => Accept::Command {
+            command: command.clone(),
+            args: args.clone(),
+            range,
+        },
+        MenuAction::Terminal { text } => Accept::Terminal {
+            text: text.clone(),
+            range,
+        },
+    }
 }

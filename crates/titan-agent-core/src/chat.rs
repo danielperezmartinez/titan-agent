@@ -208,6 +208,10 @@ pub enum MenuAction {
 
 /// `text` cut to [`CHAT_TEXT_MAX`] characters, with `…` when it is cut.
 pub fn clip_text(text: &str) -> String {
-    let _ = text;
-    todo!()
+    if text.chars().count() <= CHAT_TEXT_MAX {
+        return text.to_string();
+    }
+    let mut cut: String = text.chars().take(CHAT_TEXT_MAX - 1).collect();
+    cut.push('…');
+    cut
 }
