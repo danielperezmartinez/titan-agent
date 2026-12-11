@@ -274,6 +274,11 @@ el mensaje de la sesión al usuario.
 **B. Claude Code real, daemon aparte**: `scripts/demo/chat-claude-real.sh`.
 Pasos en el mensaje de la sesión al usuario.
 
+**Verificación** (2026-12-11): fmt, clippy `-D warnings` y `cargo test
+--workspace` en verde en local (290 tests); gitleaks en cada commit;
+capturas de `chat-claude` y `chat-plan`; el usuario pasó las pruebas A y
+B (esta con el Claude Code real).
+
 ## PR 2 · Contrato (chat de Codex)
 
 Fijado por el director antes de los tests de Sol (encargo `v08-pr2`,
