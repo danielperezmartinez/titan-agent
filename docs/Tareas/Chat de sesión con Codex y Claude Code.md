@@ -495,7 +495,7 @@ de 4) y la decisión visual «Conversación de sesión y campo de texto común»
    con nombre y descripción `mute`, títulos de grupo, la fila elegida
    marcada con la barra `accent`.
 
-## PR 2 · Resultado (rama `feat/chat-codex`, versión 0.8.1)
+## PR 2 · Resultado (rama `feat/chat-codex`, versión 0.8.2; la 0.8.1 fue la PR #26)
 
 **Hecho**: chat de las sesiones de Codex. El núcleo tiene los tipos y la
 conversión (`chat.rs`, `chat/codex.rs`) y el protocolo `chat_*` (anotado en
