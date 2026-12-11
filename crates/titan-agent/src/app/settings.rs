@@ -232,7 +232,79 @@ impl MainView {
                             )
                             .children(rows),
                     )
-                    .child(self.update_settings(cx)),
+                    .child(self.update_settings(cx))
+                    .children(self.hooks_card(cx)),
             )
+    }
+
+    /// The hooks of the Claude Code chat (ADR-0012 §3) for the user's own
+    /// settings: the sessions launched here carry them, the others only if
+    /// the user adds this. The app never edits Claude Code's settings.
+    fn hooks_card(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let settings = self.claude_settings.as_deref()?;
+        let pretty = serde_json::from_str::<serde_json::Value>(settings)
+            .and_then(|v| serde_json::to_string_pretty(&v))
+            .unwrap_or_else(|_| settings.to_string());
+        let copied = pretty.clone();
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .p(px(12.))
+                .border_1()
+                .border_color(hairline())
+                .rounded(px(4.))
+                .bg(color(theme::CANVAS))
+                .child(
+                    div()
+                        .flex()
+                        .child(
+                            div()
+                                .flex_grow_1()
+                                .text_size(px(12.))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(color(theme::INK))
+                                .child("CHAT DE CLAUDE CODE · HOOKS"),
+                        )
+                        .child(
+                            div()
+                                .id("hooks-copy")
+                                .text_size(px(12.))
+                                .text_color(color(theme::ACCENT))
+                                .cursor_pointer()
+                                .child("[c] copiar")
+                                .on_click(cx.listener(move |_, _: &gpui::ClickEvent, _, cx| {
+                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
+                                        copied.clone(),
+                                    ));
+                                })),
+                        ),
+                )
+                .child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(color(theme::MUTE))
+                        .child(
+                            "Las sesiones que lanzas desde aquí los llevan. Para responder desde \
+                             el chat a los permisos, preguntas y planes de las que lanzas fuera, \
+                             añade esto a tus ajustes de Claude Code (~/.claude/settings.json). \
+                             titan-agent no los edita nunca.",
+                        ),
+                )
+                .child(
+                    div()
+                        .px(px(10.))
+                        .py(px(6.))
+                        .bg(color(theme::TERMINAL_BG))
+                        .border_1()
+                        .border_color(hairline())
+                        .text_size(px(11.))
+                        .text_color(color(theme::BODY))
+                        .children(pretty.lines().map(|line| {
+                            div().whitespace_nowrap().child(line.replace(' ', "\u{a0}"))
+                        })),
+                ),
+        )
     }
 }

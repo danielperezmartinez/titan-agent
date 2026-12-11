@@ -2,12 +2,14 @@
 //! its state, its queue and the requests that wait for the user, as the
 //! daemon sends them to the interface (`chat_*` of the protocol). Pure.
 //!
-//! [`codex`] builds them from Codex's app-server messages.
+//! [`codex`] builds them from Codex's app-server messages, [`claude`] from
+//! Claude Code's local transcript and hooks.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
+pub mod claude;
 pub mod codex;
 
 /// Items a chat keeps and sends at most (the most recent ones).
@@ -142,6 +144,9 @@ pub enum RequestKind {
     Question { questions: Vec<Question> },
     /// A tool (MCP server) asks something.
     Elicitation { server: String, message: String },
+    /// A plan to approve (Claude Code's `ExitPlanMode`): it is rejected
+    /// from the chat, with a reason, and approved in the terminal.
+    Plan { plan: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,6 +182,10 @@ pub enum ChatAnswer {
     Cancel,
     /// Question id → the chosen option's label or the user's own text.
     Answers { answers: BTreeMap<String, String> },
+    /// Reject a plan with the user's reason.
+    Reject { reason: String },
+    /// Leave it to the terminal (a plan is approved there).
+    Terminal,
 }
 
 /// One entry of the `/` menu.

@@ -2,10 +2,21 @@
 # Fake `claude` CLI of the demo kit (scripts/demo/demo.sh): lists the
 # invented sessions of agents.json and fakes `claude attach` in the
 # terminal. A launch from the draft (`claude --bg …`) adds an invented
-# session to agents.json (lanzar.py). It never starts Claude Code.
+# session to agents.json (lanzar.py), and `--resume <id> <text>` an
+# invented answer to its transcript (responder.py). It never starts
+# Claude Code.
 case "$1" in
   --bg) exec python3 -I "$(dirname -- "$0")/../lanzar.py" "$TITAN_DEMO_DIR/agents.json" "$PWD" "$@" ;;
   agents) cat "$TITAN_DEMO_DIR/agents.json" ;;
+  # A message from the chat (ADR-0012 §3): the prompt and an invented
+  # answer go to the session's transcript; it waits, like the attached
+  # TUI, until Ctrl+Z.
+  --resume)
+    python3 -I "$(dirname -- "$0")/../responder.py" "$HOME" "$2" "$3"
+    trap 'exit 0' TSTP
+    sleep 30 &
+    wait
+    ;;
   attach)
     printf '\033[1m✻ Claude Code\033[0m (demo) · sesión %s\r\n\r\n' "$2"
     printf '● Encargo de titan-team: sftp-renombrar. Sol escribió 6 tests de\r\n'

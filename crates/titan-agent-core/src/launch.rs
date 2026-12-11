@@ -32,6 +32,10 @@ pub struct LaunchSpec {
     pub permission: String,
     /// The brief, exactly as the user wrote it.
     pub brief: String,
+    /// Claude Code only: the `--settings` with titan-agent's hooks (ADR-0012
+    /// §3), as the daemon gave it in `hello`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<String>,
 }
 
 /// Why a [`LaunchSpec`] cannot be launched.
@@ -264,6 +268,12 @@ impl LaunchSpec {
                 self.permission.clone(),
             ],
         };
+        if self.agent == AgentCli::ClaudeCode
+            && let Some(settings) = &self.settings
+        {
+            argv.push("--settings".into());
+            argv.push(settings.clone());
+        }
         argv.push("--".into());
         argv.push(self.brief.clone());
         argv
@@ -422,6 +432,7 @@ mod tests {
             effort: "low".into(),
             permission: permissions(agent)[1].into(),
             brief: brief.into(),
+            settings: None,
         }
     }
 
@@ -592,6 +603,7 @@ mod tests {
                 effort: v.effort,
                 permission: v.permission,
                 brief: "x".into(),
+                settings: None,
             };
             assert_eq!(spec.validate(), Ok(()));
             assert!(models(agent).iter().all(|m| is_model(m)));

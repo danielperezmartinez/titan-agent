@@ -1,8 +1,9 @@
-//! The chats of the sessions (docs/Decisiones/ADR-0012): for Codex, one
-//! subscribed connection to the shared app-server per open chat, whatever
-//! the number of clients that opened it ([`worker`]). This side routes the
-//! `chat_*` requests to it and sends its events to the clients that have
-//! the chat open.
+//! The chats of the sessions (docs/Decisiones/ADR-0012): one worker per
+//! open chat, whatever the number of clients that opened it. For Codex, a
+//! subscribed connection to the shared app-server ([`worker`]); for Claude
+//! Code, the session's transcript, `claude --resume` and the hooks
+//! ([`claude`]). This side routes the `chat_*` and `hook` requests to it
+//! and sends its events to the clients that have the chat open.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -16,6 +17,8 @@ use titan_agent_core::session::AgentCli;
 
 use super::{Hub, send_to};
 
+#[cfg(unix)]
+mod claude;
 #[cfg(unix)]
 mod worker;
 
@@ -36,6 +39,11 @@ pub(super) enum Command {
     Menu(Reply<Value>),
     Run(String, BTreeMap<String, String>, Reply<Value>),
     Files(String, Reply<Value>),
+    /// A hook's input, the client that sent it and where its output goes
+    /// (`None`: no decision). Claude Code only.
+    Hook(Value, u64, Sender<Option<Value>>),
+    /// The hook client left: its request goes away.
+    HookGone(u64),
     Close,
 }
 
@@ -121,19 +129,36 @@ impl Hub {
                 None => return Err(("not_found", format!("no existe la sesión {session}"))),
             },
         };
-        if agent != AgentCli::Codex {
-            return Err((
-                "unsupported",
-                "el chat de las sesiones de Claude Code aún no existe: usa el terminal".into(),
-            ));
-        }
         #[cfg(not(unix))]
         {
-            let _ = (client, thread, cwd);
+            let _ = (client, thread, cwd, agent);
             Err(("unsupported", "el chat necesita sockets Unix".into()))
         }
         #[cfg(unix)]
-        self.open_or_join(client, session, thread, cwd)
+        match agent {
+            AgentCli::Codex => {
+                let socket =
+                    crate::codex::socket_path(&self.config.codex).map_err(|e| ("codex", e))?;
+                self.open_or_join(client, session, move |hub, key, generation, rx, ready| {
+                    worker::run(hub, key, generation, thread, cwd, socket, rx, ready);
+                })
+            }
+            AgentCli::ClaudeCode => {
+                let id = session.strip_prefix("cl:").unwrap_or(session).to_string();
+                let transcript = self
+                    .config
+                    .home
+                    .clone()
+                    .unwrap_or_default()
+                    .join(".claude")
+                    .join("projects")
+                    .join(titan_agent_core::discovery::claude_project_dir(&cwd))
+                    .join(format!("{id}.jsonl"));
+                self.open_or_join(client, session, move |hub, key, generation, rx, ready| {
+                    claude::run(hub, key, generation, id, cwd, transcript, rx, ready);
+                })
+            }
+        }
     }
 
     /// Joins the chat if it is open (or opening), or reserves it and starts
@@ -143,10 +168,15 @@ impl Hub {
         self: &Arc<Self>,
         client: u64,
         session: &str,
-        thread: String,
-        cwd: String,
+        start: impl FnOnce(
+            Arc<Hub>,
+            String,
+            u64,
+            mpsc::Receiver<Command>,
+            Sender<Result<Value, Failure>>,
+        ) + Send
+        + 'static,
     ) -> Result<Value, Failure> {
-        let socket = crate::codex::socket_path(&self.config.codex).map_err(|e| ("codex", e))?;
         let (tx, rx) = mpsc::channel();
         let generation = GENERATION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let joined = {
@@ -173,12 +203,10 @@ impl Hub {
         let (ready_tx, ready_rx) = mpsc::channel();
         let hub = Arc::clone(self);
         let key = session.to_string();
-        std::thread::spawn(move || {
-            worker::run(hub, key, generation, thread, cwd, socket, rx, ready_tx);
-        });
+        std::thread::spawn(move || start(hub, key, generation, rx, ready_tx));
         ready_rx
             .recv_timeout(ANSWER_LIMIT)
-            .unwrap_or_else(|_| Err(("codex", "Codex no respondió".into())))
+            .unwrap_or_else(|_| Err(("chat", "la sesión no respondió".into())))
     }
 
     /// A worker ended: its chat goes away (if it is still its own) and
@@ -243,12 +271,40 @@ impl Hub {
         }
     }
 
-    /// Closes the chats a client that left had open.
+    /// Closes the chats a client that left had open, and drops the hook
+    /// it was (if it was one).
     pub(super) fn chat_client_gone(&self, client: u64) {
+        for entry in self.lock().chats.values() {
+            let _ = entry.tx.send(Command::HookGone(client));
+        }
         let sessions: Vec<String> = self.lock().chats.keys().cloned().collect();
         for session in sessions {
             self.chat_close(client, &session);
         }
+    }
+
+    /// A Claude Code hook: waits, in a thread of its own, until the user
+    /// answers in the chat of its session; with that chat closed, or when
+    /// it closes, the answer is no decision.
+    pub(super) fn hook(self: &Arc<Self>, client: u64, id: Option<u64>, input: Value) {
+        let session = input
+            .get("session_id")
+            .and_then(Value::as_str)
+            .map(|id| format!("cl:{id}"));
+        let tx = session.and_then(|s| self.lock().chats.get(&s).map(|e| e.tx.clone()));
+        let hub = Arc::clone(self);
+        std::thread::spawn(move || {
+            let output = tx.and_then(|tx| {
+                let (reply, answer) = mpsc::channel();
+                tx.send(Command::Hook(input, client, reply)).ok()?;
+                answer.recv().ok().flatten()
+            });
+            if let Some(id) = id {
+                let result = titan_agent_core::protocol::HookResult { output };
+                let state = hub.lock();
+                send_to(&state, client, ServerMessage::result(id, &result));
+            }
+        });
     }
 
     /// Hands a request to the chat's worker and waits for its answer.
@@ -292,10 +348,10 @@ fn call(
 ) -> Result<Value, Failure> {
     let (reply, answer) = mpsc::channel();
     tx.send(command(reply))
-        .map_err(|_| ("codex", "la conexión con Codex se cerró".to_string()))?;
+        .map_err(|_| ("chat", "el chat se cerró".to_string()))?;
     answer
         .recv_timeout(ANSWER_LIMIT)
-        .unwrap_or_else(|_| Err(("codex", "Codex no respondió".into())))
+        .unwrap_or_else(|_| Err(("chat", "la sesión no respondió".into())))
 }
 
 /// The answers of the worker as JSON, for [`call`].

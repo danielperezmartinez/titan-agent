@@ -75,6 +75,39 @@ pub fn status_line(state: &ChatState) -> &'static str {
     }
 }
 
+/// [`status_line`] for a session of `agent`: Claude Code never queues, so
+/// while it works the message waits in the field; a session that needs an
+/// answer outside the chat says where.
+pub fn agent_status_line(state: &ChatState, agent: AgentCli) -> &'static str {
+    match (state.status, agent) {
+        (ChatStatus::Working, AgentCli::ClaudeCode) => "trabajando · espera a que acabe",
+        (ChatStatus::Waiting, _) if state.requests.is_empty() => {
+            "te necesita · responde en el terminal ([t])"
+        }
+        _ => status_line(state),
+    }
+}
+
+/// [`field_hint`] for a session of `agent`.
+pub fn agent_field_hint(state: &ChatState, name: &str, agent: AgentCli) -> String {
+    match (state.status, agent) {
+        (ChatStatus::Working | ChatStatus::Waiting, AgentCli::ClaudeCode) => {
+            format!("escribe a {name}… · se podrá enviar cuando acabe")
+        }
+        _ => field_hint(state, name),
+    }
+}
+
+/// Whether Enter sends now: Codex takes a message in any live state (it
+/// queues it); Claude Code only when it is free.
+pub fn can_send(state: &ChatState, agent: AgentCli) -> bool {
+    match state.status {
+        ChatStatus::Idle => true,
+        ChatStatus::Working | ChatStatus::Waiting => agent == AgentCli::Codex,
+        ChatStatus::ReadOnly | ChatStatus::Unreadable => false,
+    }
+}
+
 /// The author prefix of an item: `tú ›` for the user; `cx <model> ›` or
 /// `cl <model> ›` (by the session's agent) for the agent's text; `None` for
 /// the other kinds, which have no prefix.

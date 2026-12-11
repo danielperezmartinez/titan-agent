@@ -5,7 +5,7 @@ Resumen: 'Versión 0.8.0, después de la 0.7.0 (que trae la vista «conversació
 Decisiones: 'Investigación y diseño con el usuario el 2026-11-17 (sesión «chat-sesion», lanzada desde control-3b): Codex y Claude a la vez; titan-team con cliente JSON-RPC propio (ADR-0013); rol ocupado → cola oficial; previa y decisión visual; ADR-0012 y ADR-0013 aceptadas por el usuario el mismo día; decisión visual aceptada tras revisar la previa; un solo campo de texto para «Nueva sesión» y el chat; menú `/`; diffs, permisos, preguntas y planes en el chat. Al diseñar la 0.7.0 (mismo día) el usuario decidió que el chat va en la 0.8.0, sobre la estructura de la 0.7.0. La versión se acuerda en cada PR.'
 Bloqueada: []
 Fecha de creación: 2026-11-17T23:30:00+01:00
-Última modificación: 2026-12-11T12:00:00+01:00
+Última modificación: 2026-12-11T13:00:00+01:00
 ---
 
 # Chat de sesión con Codex y Claude Code
@@ -206,6 +206,73 @@ hallazgos de la prueba manual.
   cada uno;
 - comprobaciones de «Comprobaciones y compuerta de "Hecha"» en verde;
 - PR integrada con la versión acordada.
+
+## PR 3 · Resultado (rama `feat/chat-claude`, versión 0.8.4)
+
+La hizo la sesión «titan-agent: chat 0.8» sola (el usuario dejó en pausa la
+línea del equipo el 2026-12-11), siguiendo ADR-0012 §3 y las decisiones del
+usuario del 2026-11-19.
+
+**Hecho**:
+- **Núcleo**: `chat/claude.rs` convierte la transcripción local en elementos
+  del chat. Es tolerante: solo lee `user`, `assistant` y
+  `system/turn_duration`, salta las entradas `isMeta`, y dice «no
+  reconocida» si no hay ninguna entrada conocida. `chat/claude/hooks.rs`
+  traduce los hooks a peticiones y las respuestas a la salida del hook, y
+  construye el `--settings` y el menú `/` (comandos del CLI al terminal,
+  skills como mensaje sin barra). Tipos nuevos: `RequestKind::Plan` y las
+  respuestas `Reject {reason}` y `Terminal`.
+- **Daemon**: `hub/chat/claude.rs` sigue la transcripción (los últimos 4 MB
+  al abrir y luego cada 250 ms). Para enviar ejecuta `claude --resume <id>
+  "<texto>"` en un PTY propio y lo suelta con Ctrl+Z cuando el mensaje ya
+  está en la transcripción. Solo envía a sesiones en segundo plano y
+  libres: con la sesión trabajando o esperando responde `busy`, y los
+  textos con `/` o `!` van al terminal. El estado sale de `claude agents`
+  y de los hooks pendientes.
+- **Hooks**: el subcomando `titan-agentd hook` pregunta al daemon (petición
+  `hook`) y espera solo si el chat de esa sesión está abierto; si no,
+  termina sin decidir. Se atienden `PermissionRequest` (orden o ficheros con
+  su diff), `PreToolUse` sobre `AskUserQuestion` (respuestas por texto de
+  la pregunta) y sobre `ExitPlanMode` (solo rechazar con motivo; «[t]
+  aprobar en el terminal» deja el diálogo al TUI). `Elicitation` no se pone
+  porque no se pudo probar en el spike.
+- **Lanzamientos**: las sesiones de Claude que lanza la app llevan
+  `--settings` con los hooks, y se ve en el comando exacto. El daemon solo
+  acepta sus propios ajustes. La configuración muestra el fragmento, con
+  `[c] copiar`, para quien quiera añadirlo a sus ajustes; la app no los
+  edita nunca.
+- **Interfaz**:
+  - las sesiones de Claude abren en el chat;
+  - mientras trabaja: «trabajando · espera a que acabe», Enter no envía y
+    el borrador se conserva;
+  - sin `[x] detener`;
+  - el bloque del plan;
+  - los comandos `/` del CLI se escriben en el terminal sin Enter.
+- **Demo**: transcripciones inventadas, `--resume` simulado
+  (`responder.py`) y las escenas `chat-claude` y `chat-plan` (un hook real
+  de `titan-agentd hook` con un plan inventado).
+- **Protocolo**: anotado en ADR-0007.
+
+**Tests**:
+- `titan-agent-core/tests/claude_chat.rs` (7): transcripción, resultado de
+  órdenes, formato no reconocido, permisos, preguntas, plan, ajustes y
+  menú;
+- `titan-agentd/tests/claude_chat.rs` (4), con un `claude` falso: chat desde
+  la transcripción y envío por `--resume`, nada mientras trabaja, hooks
+  que esperan la respuesta (y quedan sin decisión al cerrar el chat), y
+  `titan-agentd hook` sin chat abierto.
+
+**Aplazado**: `Elicitation` (falta un servidor MCP de prueba); responder
+desde el chat a sesiones interactivas (se leen pero no se escriben, como
+dice la ADR).
+
+### Prueba a mano (PR 3)
+
+**A. Datos inventados**: `scripts/demo/demo.sh probar chat-plan`. Pasos en
+el mensaje de la sesión al usuario.
+
+**B. Claude Code real, daemon aparte**: `scripts/demo/chat-claude-real.sh`.
+Pasos en el mensaje de la sesión al usuario.
 
 ## PR 2 · Contrato (chat de Codex)
 
@@ -571,6 +638,10 @@ menores. Decisiones:
   propios, hilo de prueba de luna borrado): abrir con historial, enviar
   (sale `started` y arranca ya por la cola), respuesta en streaming,
   `working` → `idle`, menú (84 entradas reales) y `@`.
+- 2026-12-11: el evaluador cerró bloques por turno, markdown y la escena
+  `chat-desplegado`. El usuario pasó las pruebas A y B, y la PR #27 se
+  integró con squash (`fb12ee0`, versión 0.8.3, CI en verde). GitHub
+  rechazó el correo noreply, así que el squash lleva el correo principal.
 
 **Métricas PR 2** (de 21:10 a 23:40, con una pausa por el límite de uso):
 - **Claude (Opus)**: unas 130 respuestas, 180 k de salida y 73 M de lectura

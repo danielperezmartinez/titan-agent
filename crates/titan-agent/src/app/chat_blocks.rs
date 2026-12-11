@@ -421,6 +421,53 @@ pub(super) fn request_block(
                     .child(decide("cancelar", ChatAnswer::Cancel, false, true, cx)),
             )
             .into_any_element(),
+        // Claude Code's plan: rejected here with the field's text as the
+        // reason, approved in the terminal (no hook can approve it).
+        RequestKind::Plan { plan } => {
+            let request_id = request.id.clone();
+            let reject = answer_button(format!("answer-{id}-reject"), "rechazar", false, true)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    let reason = this.chat_composer.read(cx).text().trim().to_string();
+                    if reason.is_empty() {
+                        return;
+                    }
+                    this.answer_request(&request_id, ChatAnswer::Reject { reason });
+                    this.chat_composer.update(cx, |c, cx| c.clear(cx));
+                    cx.notify();
+                }));
+            let request_id = request.id.clone();
+            let approve = answer_button(
+                format!("answer-{id}-terminal"),
+                "[t] aprobar en el terminal",
+                true,
+                false,
+            )
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.answer_request(&request_id, ChatAnswer::Terminal);
+                this.body = titan_agent::conversation::SessionBody::Terminal;
+                cx.notify();
+            }));
+            frame
+                .child(title("propone un plan".into()))
+                .child(div().mt(px(6.)).child(markdown_text(plan)))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(8.))
+                        .mt(px(8.))
+                        .child(approve)
+                        .child(reject),
+                )
+                .child(
+                    div()
+                        .mt(px(6.))
+                        .text_size(px(12.))
+                        .text_color(color(theme::STONE))
+                        .child("para rechazarlo, escribe el motivo en el campo"),
+                )
+                .into_any_element()
+        }
         RequestKind::Question { questions } => {
             let mut frame = frame;
             for question in questions {

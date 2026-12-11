@@ -13,14 +13,14 @@ use gpui::{
     AnyElement, ClickEvent, Context, Div, ScrollHandle, SharedString, Window, div, prelude::*, px,
 };
 use serde_json::json;
-use titan_agent::chat::{ChatView, field_hint, status_line};
+use titan_agent::chat::{ChatView, agent_field_hint, agent_status_line, can_send};
 use titan_agent::composer_menu::{self, Accept, Selection as MenuSelection, Trigger, TriggerKind};
 use titan_agent_core::chat::{ChatAnswer, ChatStatus, MenuAction, MenuEntry};
 use titan_agent_core::discovery::codex_session;
 use titan_agent_core::protocol::{
     ChatFilesResult, ChatMenuResult, ChatSnapshot, ErrorBody, Event, Request,
 };
-use titan_agent_core::session::Session;
+use titan_agent_core::session::{AgentCli, Session};
 
 use crate::theme::{self, color, hairline};
 
@@ -231,6 +231,18 @@ impl MainView {
         };
         let text = self.chat_composer.read(cx).text().to_string();
         if text.trim().is_empty() {
+            return;
+        }
+        // Claude Code takes nothing while it works: the draft stays.
+        let agent = self.shown_session(&key).map(|s| s.agent);
+        let state = self
+            .chat
+            .as_ref()
+            .and_then(|c| c.view.as_ref())
+            .map(|v| &v.state);
+        if let (Some(AgentCli::ClaudeCode), Some(state)) = (agent, state)
+            && !can_send(state, AgentCli::ClaudeCode)
+        {
             return;
         }
         let id = self.client.request(Request::ChatSend {
@@ -465,8 +477,14 @@ impl MainView {
                 (range, String::new())
             }
             Accept::Terminal { text, range } => {
-                // Claude Code's own commands (PR 3): typed in the terminal.
-                let _ = text;
+                // Claude Code's own commands: typed in its terminal, and
+                // the user presses Enter there.
+                if let super::Selection::Session(key) = self.selection.clone()
+                    && let Some(view) = self.terminals.get(&key)
+                {
+                    view.update(cx, |view, _| view.type_later(&text));
+                    self.body = titan_agent::conversation::SessionBody::Terminal;
+                }
                 (range, String::new())
             }
         };
@@ -593,7 +611,7 @@ impl MainView {
             ChatStatus::Waiting => ("[?]", theme::WARNING),
             ChatStatus::ReadOnly | ChatStatus::Unreadable => ("[!]", theme::WARNING),
         };
-        let hint = field_hint(&view.state, &session.name);
+        let hint = agent_field_hint(&view.state, &session.name, session.agent);
         self.chat_composer
             .update(cx, |c, _| c.set_placeholder(&hint));
         let key = view.session.clone();
@@ -606,7 +624,7 @@ impl MainView {
             .text_size(px(12.))
             .text_color(color(theme::MUTE))
             .child(div().text_color(color(tone)).child(marker))
-            .child(status_line(&view.state))
+            .child(agent_status_line(&view.state, session.agent))
             .child(div().flex_grow_1())
             .children(view.state.detail.clone())
             .when(menu_open, |d| {
@@ -616,18 +634,22 @@ impl MainView {
                         .child("↑↓ elegir · tab/enter aceptar · esc cerrar"),
                 )
             })
-            .when(working && !menu_open, |d| {
-                d.child(
-                    link("chat-stop", "[x] detener")
-                        .text_color(color(theme::BODY))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.chat_simple(Request::ChatInterrupt {
-                                session: key.clone(),
-                            });
-                            cx.notify();
-                        })),
-                )
-            });
+            // Claude Code is stopped in its terminal (Esc).
+            .when(
+                working && !menu_open && session.agent == AgentCli::Codex,
+                |d| {
+                    d.child(
+                        link("chat-stop", "[x] detener")
+                            .text_color(color(theme::BODY))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                this.chat_simple(Request::ChatInterrupt {
+                                    session: key.clone(),
+                                });
+                                cx.notify();
+                            })),
+                    )
+                },
+            );
         // The menu floats over the field and its status line.
         let field = div()
             .relative()

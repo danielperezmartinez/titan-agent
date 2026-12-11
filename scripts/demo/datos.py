@@ -64,9 +64,69 @@ CLAUDE = [
      "repasar el changelog", 80, "claude-sonnet-5-5"),
     ("w3bn0t45", "00000000-0000-4000-8000-0000000000d3", WEB, "background", "busy", "blocked",
      "web-notas: maqueta del editor", 12, "claude-opus-5-5"),
-    ("5yncd1r3", "00000000-0000-4000-8000-0000000000d4", SYNC, "background", "busy", None,
+    ("5yncd1r3", "00000000-0000-4000-8000-0000000000d4", SYNC, "background", "idle", None,
      "titan-ssh: sincronizar hosts", 40, "claude-opus-5-5"),
 ]
+
+
+def cl(entry):
+    """One line of a Claude Code transcript (compact JSON, as Claude writes it)."""
+    return json.dumps(entry, ensure_ascii=False, separators=(",", ":"))
+
+
+def cl_user(uuid, text):
+    return cl({"type": "user", "uuid": uuid, "message": {"role": "user", "content": text}})
+
+
+def cl_assistant(uuid, model, parts):
+    return cl({"type": "assistant", "uuid": uuid, "message": {"model": model, "content": parts}})
+
+
+def cl_result(uuid, tool, text, error=False):
+    return cl({"type": "user", "uuid": uuid, "message": {"role": "user", "content": [
+        {"type": "tool_result", "tool_use_id": tool, "content": text, "is_error": error}]}})
+
+
+def cl_conversation(sid, model):
+    """An invented conversation for the chat of each Claude session."""
+    end = cl({"type": "system", "subtype": "turn_duration", "durationMs": 41000})
+    if sid.endswith("d4"):
+        return [
+            cl_user("s1", "Sincroniza la lista de hosts con el fichero del equipo y dime qué cambia."),
+            cl_assistant("s2", model, [{"type": "thinking", "thinking": "", "signature": "demo"}]),
+            cl_assistant("s3", model, [{"type": "tool_use", "id": "st1", "name": "Bash",
+                                        "input": {"command": "cargo test -p shared hosts",
+                                                  "description": "Tests de hosts"}}]),
+            cl_result("s4", "st1", "test result: ok. 12 passed"),
+            cl_assistant("s5", model, [{"type": "tool_use", "id": "st2", "name": "Edit",
+                                        "input": {"file_path": "crates/shared/src/hosts.rs",
+                                                  "old_string": "const MAX: usize = 32;",
+                                                  "new_string": "const MAX: usize = 64;"}}]),
+            cl_result("s6", "st2", "ok"),
+            cl_assistant("s7", model, [{"type": "tool_use", "id": "st3", "name": "TodoWrite",
+                                        "input": {"todos": [
+                                            {"content": "Leer el fichero del equipo", "status": "completed"},
+                                            {"content": "Fusionar sin duplicados", "status": "completed"},
+                                            {"content": "Probar con 64 hosts", "status": "in_progress"}]}}]),
+            cl_assistant("s8", model, [{"type": "text", "text":
+                "## Hosts sincronizados\n\n- **3 nuevos**: `nas`, `rpi-salon`, `vps-2`\n"
+                "- 1 renombrado: `old-vps` → `vps-1`\n\nSubo el máximo a 64 en `hosts.rs`."}]),
+            end,
+        ]
+    if sid.endswith("d3"):
+        return [
+            cl_user("w1", "Maqueta el editor con la barra lateral a la izquierda."),
+            cl_assistant("w2", model, [{"type": "text", "text": "Preparo la maqueta en `src/editor/`."}]),
+            cl_assistant("w3", model, [{"type": "tool_use", "id": "wt1", "name": "Write",
+                                        "input": {"file_path": "src/editor/layout.css",
+                                                  "content": ".editor { display: grid; }"}}]),
+        ]
+    return [
+        cl_user("d1", "Dirige el encargo sftp-renombrar con el equipo."),
+        cl_assistant("d2", model, [{"type": "tool_use", "id": "dt1", "name": "Bash",
+                                    "input": {"command": "bin/team ask revisor sftp-renombrar --gate"}}]),
+    ]
+
 os.makedirs(SYNC, exist_ok=True)
 agents = []
 for short, sid, cwd, kind, status, state, name, ago, model in CLAUDE:
@@ -77,9 +137,14 @@ for short, sid, cwd, kind, status, state, name, ago, model in CLAUDE:
     agents.append(entry)
     transcript = os.path.join(HOME, ".claude", "projects", escaped(cwd), sid + ".jsonl")
     # Compact JSON: the daemon looks for `"model":"claude-…"` in the tail.
-    line = json.dumps({"type": "assistant", "message": {"model": model}}, separators=(",", ":"))
-    write(transcript, line + "\n")
+    write(transcript, "\n".join(cl_conversation(sid, model)) + "\n")
 write(os.path.join(DIR, "agents.json"), json.dumps(agents))
+# The input of a Claude Code hook with a plan (scene chat-plan).
+write(os.path.join(DIR, "hook-plan.json"), json.dumps({
+    "session_id": "00000000-0000-4000-8000-0000000000d4", "cwd": SYNC,
+    "hook_event_name": "PreToolUse", "tool_name": "ExitPlanMode",
+    "tool_input": {"plan": "## Plan\n\n1. Leer `hosts.toml` del equipo\n2. Fusionar sin duplicados\n"
+                            "3. Subir el máximo a 64 y probarlo"}}, ensure_ascii=False))
 
 # --- Team of titan-ssh: team.toml and events --------------------------------
 

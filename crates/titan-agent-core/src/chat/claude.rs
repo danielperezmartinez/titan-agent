@@ -1,0 +1,375 @@
+//! A Claude Code session as a chat (docs/Decisiones/ADR-0012 §3): folds the
+//! lines of its local transcript into [`ChatItem`]s. The format is internal
+//! to Claude Code and changes between versions, so the parser is tolerant:
+//! it only takes `user`, `assistant` and `system/turn_duration` entries,
+//! skips what it does not know, and says when it recognized nothing
+//! ([`ClaudeChat::recognized`]) instead of inventing. Pure: the daemon reads
+//! the file.
+//!
+//! [`hooks`] maps Claude Code's hooks to requests and the user's answers
+//! back, and builds the `/` menu.
+
+use std::collections::HashMap;
+
+use serde_json::Value;
+
+use super::{CHAT_ITEMS, ChatItem, ChatItemKind, PlanStatus, PlanStep, clip_text};
+
+pub mod hooks;
+
+/// The chat of one Claude Code session, from its transcript.
+#[derive(Debug, Clone, Default)]
+pub struct ClaudeChat {
+    items: Vec<ChatItem>,
+    /// Uuid of the user's last prompt (the turn of what follows).
+    turn: String,
+    /// A prompt came after the last `turn_duration`.
+    turn_open: bool,
+    /// Lines seen and lines that were a known entry.
+    lines: usize,
+    known: usize,
+    /// The model of the last assistant message.
+    model: Option<String>,
+    /// Item id of each tool use, for its result.
+    tools: HashMap<String, String>,
+}
+
+fn text_of(value: Option<&Value>) -> String {
+    value
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string()
+}
+
+/// A unified-diff-like text of an edit, for the chat's diff block.
+fn edit_diff(path: &str, old: &str, new: &str) -> String {
+    let mut diff = format!("--- {path}\n+++ {path}\n@@ @@\n");
+    for line in old.lines() {
+        diff.push('-');
+        diff.push_str(line);
+        diff.push('\n');
+    }
+    for line in new.lines() {
+        diff.push('+');
+        diff.push_str(line);
+        diff.push('\n');
+    }
+    diff
+}
+
+/// The paths and diff of a tool that changes files, if it is one.
+pub fn file_change(tool: &str, input: &Value) -> Option<(Vec<String>, String)> {
+    let path = text_of(
+        input
+            .get("file_path")
+            .or_else(|| input.get("notebook_path")),
+    );
+    let diff = match tool {
+        "Write" => edit_diff(&path, "", &text_of(input.get("content"))),
+        "Edit" => edit_diff(
+            &path,
+            &text_of(input.get("old_string")),
+            &text_of(input.get("new_string")),
+        ),
+        "MultiEdit" => input
+            .get("edits")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|edit| {
+                edit_diff(
+                    &path,
+                    &text_of(edit.get("old_string")),
+                    &text_of(edit.get("new_string")),
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(""),
+        "NotebookEdit" => String::new(),
+        _ => return None,
+    };
+    Some((vec![path], clip_text(diff.trim_end())))
+}
+
+/// One line that says what a tool does: `Read src/main.rs`, the command
+/// of `Bash`.
+pub fn tool_line(tool: &str, input: &Value) -> String {
+    if tool == "Bash" {
+        return text_of(input.get("command"));
+    }
+    let what = [
+        "file_path",
+        "path",
+        "pattern",
+        "url",
+        "query",
+        "description",
+        "prompt",
+    ]
+    .iter()
+    .find_map(|key| input.get(*key).and_then(Value::as_str))
+    .map(|text| text.lines().next().unwrap_or("").to_string());
+    match what {
+        Some(what) if !what.is_empty() => format!("{tool} {what}"),
+        _ => tool.to_string(),
+    }
+}
+
+fn plan_status(text: &str) -> PlanStatus {
+    match text {
+        "completed" => PlanStatus::Completed,
+        "in_progress" => PlanStatus::InProgress,
+        _ => PlanStatus::Pending,
+    }
+}
+
+/// The text of a user entry's content: a string, or its `text` parts.
+/// `None` when it only carries tool results.
+fn prompt_text(content: &Value) -> Option<String> {
+    match content {
+        Value::String(text) => Some(text.clone()),
+        Value::Array(parts) => {
+            let texts: Vec<&str> = parts
+                .iter()
+                .filter(|p| p.get("type").and_then(Value::as_str) == Some("text"))
+                .filter_map(|p| p.get("text").and_then(Value::as_str))
+                .collect();
+            (!texts.is_empty()).then(|| texts.join("\n"))
+        }
+        _ => None,
+    }
+}
+
+impl ClaudeChat {
+    pub fn new() -> ClaudeChat {
+        ClaudeChat::default()
+    }
+
+    /// Folds one line of the transcript; returns the items it added or
+    /// changed (each once, in order).
+    pub fn feed(&mut self, line: &str) -> Vec<ChatItem> {
+        let line = line.trim();
+        if line.is_empty() {
+            return Vec::new();
+        }
+        self.lines += 1;
+        let Ok(entry) = serde_json::from_str::<Value>(line) else {
+            return Vec::new();
+        };
+        let kind = entry.get("type").and_then(Value::as_str).unwrap_or("");
+        let changed = match kind {
+            "user" => self.user(&entry),
+            "assistant" => self.assistant(&entry),
+            "system" if entry.get("subtype").and_then(Value::as_str) == Some("turn_duration") => {
+                self.known += 1;
+                self.turn_open = false;
+                // The commands of the turn are over.
+                let mut changed = Vec::new();
+                for item in &mut self.items {
+                    if !item.done && matches!(item.kind, ChatItemKind::Command { .. }) {
+                        item.done = true;
+                        changed.push(item.id.clone());
+                    }
+                }
+                changed
+            }
+            _ => Vec::new(),
+        };
+        let mut out: Vec<ChatItem> = Vec::new();
+        for id in changed {
+            if out.iter().any(|i| i.id == id) {
+                continue;
+            }
+            if let Some(item) = self.items.iter().find(|i| i.id == id) {
+                out.push(item.clone());
+            }
+        }
+        let extra = self.items.len().saturating_sub(CHAT_ITEMS);
+        self.items.drain(..extra);
+        out
+    }
+
+    fn user(&mut self, entry: &Value) -> Vec<String> {
+        let Some(content) = entry.pointer("/message/content") else {
+            return Vec::new();
+        };
+        self.known += 1;
+        // What Claude Code adds itself (command outputs, reminders).
+        if entry.get("isMeta").and_then(Value::as_bool) == Some(true) {
+            return Vec::new();
+        }
+        let mut changed = Vec::new();
+        if let Some(parts) = content.as_array() {
+            for part in parts {
+                if part.get("type").and_then(Value::as_str) != Some("tool_result") {
+                    continue;
+                }
+                let tool = text_of(part.get("tool_use_id"));
+                let Some(id) = self.tools.get(&tool).cloned() else {
+                    continue;
+                };
+                let failed = part.get("is_error").and_then(Value::as_bool) == Some(true);
+                if let Some(item) = self.items.iter_mut().find(|i| i.id == id) {
+                    item.done = true;
+                    if let ChatItemKind::Command { exit_code, .. } = &mut item.kind {
+                        *exit_code = Some(if failed { 1 } else { 0 });
+                    }
+                    changed.push(id);
+                }
+            }
+        }
+        if let Some(text) = prompt_text(content) {
+            let id = text_of(entry.get("uuid"));
+            let id = if id.is_empty() {
+                format!("user-{}", self.lines)
+            } else {
+                id
+            };
+            self.turn = id.clone();
+            self.turn_open = true;
+            self.items.push(ChatItem {
+                id: id.clone(),
+                turn: self.turn.clone(),
+                done: true,
+                kind: ChatItemKind::User {
+                    text: clip_text(&text),
+                },
+            });
+            changed.push(id);
+        }
+        changed
+    }
+
+    fn assistant(&mut self, entry: &Value) -> Vec<String> {
+        let Some(parts) = entry.pointer("/message/content").and_then(Value::as_array) else {
+            return Vec::new();
+        };
+        self.known += 1;
+        if let Some(model) = entry.pointer("/message/model").and_then(Value::as_str)
+            && !model.starts_with('<')
+        {
+            self.model = Some(model.to_string());
+        }
+        let uuid = text_of(entry.get("uuid"));
+        let mut changed = Vec::new();
+        for (n, part) in parts.iter().enumerate() {
+            let own = if uuid.is_empty() {
+                format!("assistant-{}-{n}", self.lines)
+            } else {
+                format!("{uuid}-{n}")
+            };
+            let kind = match part.get("type").and_then(Value::as_str).unwrap_or("") {
+                "text" => {
+                    let text = text_of(part.get("text"));
+                    if text.trim().is_empty() {
+                        continue;
+                    }
+                    ChatItemKind::Agent {
+                        text: clip_text(&text),
+                    }
+                }
+                "thinking" => ChatItemKind::Reasoning {
+                    text: clip_text(&text_of(part.get("thinking"))),
+                },
+                "tool_use" => {
+                    let tool = text_of(part.get("name"));
+                    let input = part.get("input").cloned().unwrap_or(Value::Null);
+                    let tool_id = text_of(part.get("id"));
+                    let kind = match tool.as_str() {
+                        "TodoWrite" => ChatItemKind::Plan {
+                            steps: input
+                                .get("todos")
+                                .and_then(Value::as_array)
+                                .into_iter()
+                                .flatten()
+                                .map(|todo| PlanStep {
+                                    text: clip_text(&text_of(todo.get("content"))),
+                                    status: plan_status(
+                                        todo.get("status").and_then(Value::as_str).unwrap_or(""),
+                                    ),
+                                })
+                                .collect(),
+                        },
+                        "ExitPlanMode" => ChatItemKind::Agent {
+                            text: clip_text(&format!("**Plan**\n\n{}", text_of(input.get("plan")))),
+                        },
+                        "AskUserQuestion" => ChatItemKind::Note {
+                            text: clip_text(&format!(
+                                "pregunta: {}",
+                                input
+                                    .get("questions")
+                                    .and_then(Value::as_array)
+                                    .into_iter()
+                                    .flatten()
+                                    .map(|q| text_of(q.get("question")))
+                                    .collect::<Vec<_>>()
+                                    .join(" · ")
+                            )),
+                        },
+                        _ => match file_change(&tool, &input) {
+                            Some((paths, diff)) => ChatItemKind::FileChange { paths, diff },
+                            None => ChatItemKind::Command {
+                                command: clip_text(&tool_line(&tool, &input)),
+                                exit_code: None,
+                            },
+                        },
+                    };
+                    let id = if tool_id.is_empty() { own } else { tool_id };
+                    self.tools.insert(id.clone(), id.clone());
+                    let running = matches!(kind, ChatItemKind::Command { .. });
+                    self.push(id.clone(), !running, kind);
+                    changed.push(id);
+                    continue;
+                }
+                _ => continue,
+            };
+            self.push(own.clone(), true, kind);
+            changed.push(own);
+        }
+        changed
+    }
+
+    fn push(&mut self, id: String, done: bool, kind: ChatItemKind) {
+        let item = ChatItem {
+            id: id.clone(),
+            turn: self.turn.clone(),
+            done,
+            kind,
+        };
+        match self.items.iter_mut().find(|i| i.id == id) {
+            Some(old) => *old = item,
+            None => self.items.push(item),
+        }
+    }
+
+    pub fn items(&self) -> &[ChatItem] {
+        &self.items
+    }
+
+    /// Whether the format was recognized: an empty transcript, or at least
+    /// one known entry.
+    pub fn recognized(&self) -> bool {
+        self.lines == 0 || self.known > 0
+    }
+
+    /// A prompt came and its turn has not ended (no `turn_duration` yet).
+    pub fn turn_open(&self) -> bool {
+        self.turn_open
+    }
+
+    /// The model of the last assistant message.
+    pub fn model(&self) -> Option<&str> {
+        self.model.as_deref()
+    }
+
+    /// How many user prompts are exactly `text` (trimmed): a sent message
+    /// arrived when this grows.
+    pub fn prompts(&self, text: &str) -> usize {
+        self.items
+            .iter()
+            .filter(
+                |i| matches!(&i.kind, ChatItemKind::User { text: t } if t.trim() == text.trim()),
+            )
+            .count()
+    }
+}

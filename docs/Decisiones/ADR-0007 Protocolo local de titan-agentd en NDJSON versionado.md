@@ -8,7 +8,7 @@ Consecuencias: Cualquier cambio incompatible sube PROTOCOL_VERSION y el daemon r
 Reemplaza: []
 Reemplazada por: []
 Fecha de creación: 2026-11-15T11:36:00+01:00
-Última modificación: 2026-11-19T22:30:00+01:00
+Última modificación: 2026-12-11T13:00:00+01:00
 ---
 
 # ADR-0007 · Protocolo local de titan-agentd en NDJSON versionado
@@ -121,3 +121,20 @@ nuevos que un cliente anterior no usa.
   `unsupported`, `chat_closed`, `bad_request`, `request_gone` y `codex`.
   `PROTOCOL_VERSION` sigue en 1. Como en `attach`, una clave `cx:<id>` que
   el daemon no lista se busca en Codex con `thread/read`.
+- **Chat de Claude Code** (0.8.4, 2026-12-11, PR 3 de
+  [[Tareas/Chat de sesión con Codex y Claude Code]]): las mismas peticiones
+  sirven a las claves `cl:<sessionId>`. En ellas `chat_send` solo funciona
+  con la sesión libre (error `busy` si trabaja o espera, `read_only` si no
+  está en segundo plano, `unsupported` para `/` y `!`), siempre responde
+  `started`, y `chat_unqueue`, `chat_interrupt` y `chat_command` responden
+  `unsupported`. Petición nueva **`hook {input}`**, que envía
+  `titan-agentd hook` con la entrada del hook de Claude Code: si el chat de
+  esa sesión está abierto, espera la respuesta del usuario y devuelve
+  `{output}` (lo que imprime el hook); si no, o si el chat se cierra,
+  `{output: null}` (sin decisión). Se responde aparte, así que no bloquea
+  la conexión. Tipos nuevos: `RequestKind::Plan {plan}` y las respuestas
+  `reject {reason}` y `terminal`. `hello` devuelve además
+  `claude_settings` (el `--settings` de los hooks), que la interfaz pone en
+  `LaunchSpec.settings` al lanzar Claude Code; el daemon rechaza unos
+  ajustes que no sean los suyos (`bad_settings`). Un `hello` con `client`
+  `titan-agentd hook` no cuenta como ventana para el actualizador.

@@ -145,6 +145,8 @@ pub struct MainView {
     project_body: ProjectBody,
     /// Open the preselected session's monitor once it appears (screenshots).
     demo_body: bool,
+    /// The `--settings` of the Claude Code hooks, from the daemon's `hello`.
+    claude_settings: Option<String>,
     /// The field gave up the focus (Escape): the window keeps it.
     blur_composer: bool,
     /// Real session of each launch, from the last snapshot (it can arrive
@@ -343,6 +345,7 @@ impl MainView {
             projects_refused: None,
             project_body: ProjectBody::Summary,
             demo_body,
+            claude_settings: None,
             task_menu,
             blur_composer: false,
             resolved: HashMap::new(),
@@ -410,6 +413,7 @@ impl MainView {
                 if let Ok(hello) =
                     serde_json::from_value::<titan_agent_core::protocol::HelloResult>(result)
                 {
+                    self.claude_settings = hello.claude_settings;
                     self.update_hello(hello.daemon, cx);
                 }
             }

@@ -28,7 +28,27 @@ impl Hub {
         spec: LaunchSpec,
         command: String,
     ) {
+        // Only the daemon's own hooks (ADR-0012 §3), and only on Claude Code.
+        let own = self
+            .config
+            .hook_command
+            .as_deref()
+            .map(titan_agent_core::chat::claude::hooks::hook_settings);
         let mut state = self.lock();
+        if spec.settings.is_some() && (spec.agent != AgentCli::ClaudeCode || spec.settings != own) {
+            if let Some(id) = id {
+                send_to(
+                    &state,
+                    client,
+                    ServerMessage::error(
+                        id,
+                        "bad_settings",
+                        "los ajustes de los hooks no son los de titan-agentd",
+                    ),
+                );
+            }
+            return;
+        }
         let key = match begin_launch(&mut state, token, &spec, &command) {
             Ok(key) => key,
             Err((code, text)) => {
@@ -434,6 +454,7 @@ mod tests {
             poll: Duration::from_secs(1),
             home: None,
             config_dir: None,
+            hook_command: None,
         })
     }
 
@@ -466,6 +487,7 @@ mod tests {
                 effort: "low".into(),
                 permission: "read-only".into(),
                 brief: key.into(),
+                settings: None,
             },
             at_ms: now_ms(),
             at: Instant::now(),
@@ -484,6 +506,7 @@ mod tests {
             effort: "low".into(),
             permission: "read-only".into(),
             brief: "x".into(),
+            settings: None,
         };
         let mut thread = spec.provisional_session(key, started_at_ms);
         thread.launched_here = false;

@@ -57,6 +57,7 @@ fn codex_tui_that_exits_at_once_is_a_failed_launch() {
         effort: "low".into(),
         permission: "read-only".into(),
         brief: "hola".into(),
+        settings: None,
     };
     for line in [
         json!({"id": 1, "method": "hello", "params": {"protocol": 1, "client": "test"}}),
