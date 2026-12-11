@@ -1,6 +1,7 @@
 //! The chat of a Claude Code session in the daemon (docs/Decisiones/
 //! ADR-0012 §3): the transcript, `claude --resume` in a PTY, the hooks
 //! and `titan-agentd hook`. A fake `claude` and a hand-written transcript.
+#![cfg(unix)]
 
 mod support;
 

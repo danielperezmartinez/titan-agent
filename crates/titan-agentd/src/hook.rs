@@ -5,12 +5,10 @@
 //! anything fails) it prints nothing and ends with 0: Claude Code then
 //! shows its own dialog. It never decides alone.
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::Read;
 use std::path::Path;
 
-use serde_json::{Value, json};
-
-use crate::hub::HOOK_CLIENT;
+use serde_json::Value;
 
 /// Runs the hook and returns its exit code (always 0).
 pub fn run(socket: &Path) -> i32 {
@@ -29,6 +27,11 @@ pub fn run(socket: &Path) -> i32 {
 
 #[cfg(unix)]
 fn ask(socket: &Path, input: Value) -> Option<Value> {
+    use std::io::{BufRead, BufReader, Write};
+
+    use crate::hub::HOOK_CLIENT;
+    use serde_json::json;
+
     let stream = std::os::unix::net::UnixStream::connect(socket).ok()?;
     let mut writer = stream.try_clone().ok()?;
     let protocol = titan_agent_core::protocol::PROTOCOL_VERSION;
