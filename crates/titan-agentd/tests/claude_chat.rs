@@ -64,9 +64,12 @@ if [ "$1" = --resume ]; then
     wait
 fi
 "#;
-    let path = fake.root.join("claude");
-    fs::write(&path, script).unwrap();
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    // Replaced with a rename: the daemon may be running the old one (writing
+    // over it fails with «text file busy»).
+    let next = fake.root.join("claude.next");
+    fs::write(&next, script).unwrap();
+    fs::set_permissions(&next, fs::Permissions::from_mode(0o755)).unwrap();
+    fs::rename(&next, fake.root.join("claude")).unwrap();
     Claude { fake, transcript }
 }
 
