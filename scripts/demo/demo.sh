@@ -72,7 +72,7 @@ stop() {
 # Scenes: name, description and the variables the window reads. Each scene
 # sets its own variables here, so a capture never depends on the caller's
 # shell splitting words.
-SCENES="inicio terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
+SCENES="inicio terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho chat-desplegado act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
 
 describe() {
   case "$1" in
@@ -105,6 +105,7 @@ describe() {
     chat-menu) echo "chat con el menú / abierto" ;;
     chat-ficheros) echo "chat con el menú @ de ficheros" ;;
     chat-estrecho) echo "chat de la aprobación en una ventana estrecha" ;;
+    chat-desplegado) echo "chat de Sol con el razonamiento y el diff desplegados (markdown)" ;;
     act-lista) echo "aviso [^] con una versión nueva lista (actualizar)" ;;
     act-estrecho) echo "aviso [^] con una versión lista en una ventana estrecha (1000x800)" ;;
     act-descarga) echo "aviso [^] descargando la versión nueva" ;;
@@ -150,6 +151,7 @@ scene_env() {
     chat-menu) scene_env hilo; export TITAN_AGENT_DEMO_KEYS="{pause 1500}/m" ;;
     chat-ficheros) scene_env hilo; export TITAN_AGENT_DEMO_KEYS="{pause 1500}Mira @sync" ;;
     chat-estrecho) scene_env chat-aprobacion; export TITAN_AGENT_DEMO_SIZE=1000x800 ;;
+    chat-desplegado) scene_env hilo; export TITAN_AGENT_DEMO_EXPAND=1 ;;
     # The updater of the demo daemon is off (a build tree): the window shows
     # a fixed state of the notice instead.
     act-lista) export TITAN_AGENT_DEMO_UPDATE=ready ;;

@@ -92,6 +92,39 @@ pub fn prefix(kind: &ChatItemKind, agent: AgentCli, model: &str) -> Option<Strin
     }
 }
 
+/// One painted item of the conversation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Row {
+    /// Its place in the chat's items.
+    pub index: usize,
+    /// It opens a block, with the hairline above and the author prefix: a
+    /// message of the user, or the agent's first item after it.
+    pub starts_turn: bool,
+}
+
+/// The items that are painted, oldest first: one block and one prefix per
+/// turn (the agent's text, reasoning, commands and edits of a turn read as
+/// its lines), and one «pensando…» per stretch of the agent's activity
+/// (the reasoning between two messages folds into the first one).
+pub fn rows(items: &[ChatItem]) -> Vec<Row> {
+    let mut rows = Vec::new();
+    let mut thinking = false;
+    // The kind of the block being painted: `Some(true)` the user's.
+    let mut user_block: Option<bool> = None;
+    for (index, item) in items.iter().enumerate() {
+        let user = matches!(item.kind, ChatItemKind::User { .. });
+        match item.kind {
+            ChatItemKind::Reasoning { .. } if std::mem::replace(&mut thinking, true) => continue,
+            ChatItemKind::User { .. } | ChatItemKind::Agent { .. } => thinking = false,
+            _ => {}
+        }
+        let starts_turn = user || user_block != Some(false);
+        user_block = Some(user);
+        rows.push(Row { index, starts_turn });
+    }
+    rows
+}
+
 /// How a line of a diff is painted.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DiffLine {

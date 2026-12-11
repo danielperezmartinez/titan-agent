@@ -15,7 +15,7 @@ use gpui::{
 use serde_json::json;
 use titan_agent::chat::{ChatView, field_hint, status_line};
 use titan_agent::composer_menu::{self, Accept, Selection as MenuSelection, Trigger, TriggerKind};
-use titan_agent_core::chat::{ChatAnswer, ChatItemKind, ChatStatus, MenuAction, MenuEntry};
+use titan_agent_core::chat::{ChatAnswer, ChatStatus, MenuAction, MenuEntry};
 use titan_agent_core::discovery::codex_session;
 use titan_agent_core::protocol::{
     ChatFilesResult, ChatMenuResult, ChatSnapshot, ErrorBody, Event, Request,
@@ -24,7 +24,7 @@ use titan_agent_core::session::Session;
 
 use crate::theme::{self, color, hairline};
 
-use super::chat_blocks::{item_block, link, menu_overlay, request_block};
+use super::chat_blocks::{RowLook, item_block, link, menu_overlay, request_block};
 use super::composer::MenuKey;
 use super::{MainView, Pending};
 
@@ -118,6 +118,10 @@ impl MainView {
                 // (an item replaces its own id, a state the previous one).
                 for event in chat.early.drain(..) {
                     view.apply(&event);
+                }
+                // Screenshots only: every reasoning and diff unfolded.
+                if std::env::var("TITAN_AGENT_DEMO_EXPAND").as_deref() == Ok("1") {
+                    chat.expanded = view.items.iter().map(|i| i.id.clone()).collect();
                 }
                 chat.view = Some(view);
                 chat.stick = true;
@@ -519,21 +523,23 @@ impl MainView {
             )
         });
         let agent = session.agent;
-        // One «pensando…» per stretch of the agent's activity: the
-        // reasoning between two messages folds into the first one.
-        let mut thinking = false;
-        let blocks: Vec<AnyElement> = view
-            .items
+        // The running turn: the last block of the agent, while it works.
+        let rows = titan_agent::chat::rows(&view.items);
+        let running = (view.state.status == ChatStatus::Working)
+            .then(|| rows.iter().rev().find(|r| r.starts_turn))
+            .flatten()
+            .map(|r| r.index);
+        let blocks: Vec<AnyElement> = rows
             .iter()
-            .filter(|item| match item.kind {
-                ChatItemKind::Reasoning { .. } => !std::mem::replace(&mut thinking, true),
-                ChatItemKind::User { .. } | ChatItemKind::Agent { .. } => {
-                    thinking = false;
-                    true
-                }
-                _ => true,
+            .enumerate()
+            .map(|(n, row)| {
+                let look = RowLook {
+                    starts_turn: row.starts_turn,
+                    first: n == 0,
+                    working: running == Some(row.index),
+                };
+                item_block(&view.items[row.index], look, agent, &model, &expanded, cx)
             })
-            .map(|item| item_block(item, agent, &model, &expanded, cx))
             .collect();
         let requests: Vec<AnyElement> = view
             .state

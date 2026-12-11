@@ -36,6 +36,7 @@ use crate::terminal::TerminalView;
 use crate::theme::{self, color};
 
 mod chat_blocks;
+mod chat_markdown;
 mod chat_view;
 mod composer;
 mod detail;

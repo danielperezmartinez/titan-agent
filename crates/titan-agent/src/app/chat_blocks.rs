@@ -17,6 +17,7 @@ use titan_agent_core::chat::{
 use crate::theme::{self, color, hairline};
 
 use super::MainView;
+use super::chat_markdown::markdown_text;
 
 /// A clickable `[…]` text.
 pub(super) fn link(
@@ -59,9 +60,21 @@ pub(super) fn diff_block(diff: &str) -> Div {
         }))
 }
 
-/// One block of the conversation.
+/// Where a painted item sits in its turn.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct RowLook {
+    /// It opens a block: hairline above (but on the first) and the prefix.
+    pub starts_turn: bool,
+    pub first: bool,
+    /// The agent's turn that is running: `[>]` beside its prefix.
+    pub working: bool,
+}
+
+/// One item of the conversation: a block of its own when it starts a turn,
+/// otherwise a line of the turn above.
 pub(super) fn item_block(
     item: &ChatItem,
+    look: RowLook,
     agent: titan_agent_core::session::AgentCli,
     model: &str,
     expanded: &HashSet<String>,
@@ -78,41 +91,58 @@ pub(super) fn item_block(
             }
             cx.notify();
         };
-    let block = div()
-        .px(px(16.))
-        .py(px(8.))
-        .border_b_1()
-        .border_color(hairline())
-        .text_size(px(13.));
-    // The agent's reasoning, commands, edits and plan read as lines of its
-    // turn: no hairline of their own.
-    let compact = div().px(px(16.)).py(px(3.)).text_size(px(13.));
-    let who = prefix(&item.kind, agent, model).map(|p| {
-        let tone = match item.kind {
-            ChatItemKind::User { .. } => theme::INK,
-            _ => theme::agent_color(agent),
+    let user = matches!(item.kind, ChatItemKind::User { .. });
+    let row = if look.starts_turn {
+        // The turn's prefix is the agent's even when its first item is a
+        // command or the reasoning.
+        let shown = if user {
+            item.kind.clone()
+        } else {
+            ChatItemKind::Agent {
+                text: String::new(),
+            }
+        };
+        let tone = if user {
+            theme::INK
+        } else {
+            theme::agent_color(agent)
         };
         div()
-            .text_size(px(12.))
-            .text_color(color(tone))
-            .mb(px(2.))
-            .child(p)
-    });
+            .px(px(16.))
+            .pt(px(10.))
+            .pb(px(3.))
+            .when(!look.first, |d| d.border_t_1().border_color(hairline()))
+            .text_size(px(13.))
+            .child(
+                div()
+                    .flex()
+                    .gap(px(8.))
+                    .mb(px(2.))
+                    .text_size(px(12.))
+                    .children(
+                        prefix(&shown, agent, model)
+                            .map(|p| div().text_color(color(tone)).child(p)),
+                    )
+                    .when(look.working && !user, |d| {
+                        d.child(div().text_color(color(theme::SUCCESS)).child("[>]"))
+                    }),
+            )
+    } else {
+        div().px(px(16.)).py(px(3.)).text_size(px(13.))
+    };
     let row_id = SharedString::from(format!("item-{}", item.id));
     match &item.kind {
-        ChatItemKind::User { text } | ChatItemKind::Agent { text } => {
-            block
-                .children(who)
-                .child(div().text_color(color(theme::BODY)).child(
-                    if text.is_empty() && !item.done {
-                        "…".to_string()
-                    } else {
-                        text.clone()
-                    },
-                ))
-                .into_any_element()
-        }
-        ChatItemKind::Reasoning { text } => compact
+        ChatItemKind::User { text } => row
+            .child(div().text_color(color(theme::BODY)).child(text.clone()))
+            .into_any_element(),
+        ChatItemKind::Agent { text } => row
+            .child(if text.is_empty() && !item.done {
+                div().text_color(color(theme::BODY)).child("…")
+            } else {
+                markdown_text(text)
+            })
+            .into_any_element(),
+        ChatItemKind::Reasoning { text } => row
             .child(
                 div()
                     .id(row_id)
@@ -146,19 +176,18 @@ pub(super) fn item_block(
                 None if item.done => String::new(),
                 None => "· en curso".into(),
             };
-            compact
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(6.))
-                        .text_size(px(12.))
-                        .child(div().text_color(color(tone)).child("$"))
-                        .child(div().text_color(color(theme::BODY)).child(command.clone()))
-                        .child(div().text_color(color(theme::MUTE)).child(code)),
-                )
-                .into_any_element()
+            row.child(
+                div()
+                    .flex()
+                    .gap(px(6.))
+                    .text_size(px(12.))
+                    .child(div().text_color(color(tone)).child("$"))
+                    .child(div().text_color(color(theme::BODY)).child(command.clone()))
+                    .child(div().text_color(color(theme::MUTE)).child(code)),
+            )
+            .into_any_element()
         }
-        ChatItemKind::FileChange { paths, diff } => compact
+        ChatItemKind::FileChange { paths, diff } => row
             .child(
                 div()
                     .id(row_id)
@@ -177,7 +206,7 @@ pub(super) fn item_block(
             )
             .when(open, |d| d.child(diff_block(diff)))
             .into_any_element(),
-        ChatItemKind::TurnDiff { diff } => compact
+        ChatItemKind::TurnDiff { diff } => row
             .child(
                 div()
                     .id(row_id)
@@ -199,7 +228,7 @@ pub(super) fn item_block(
             )
             .when(open, |d| d.child(diff_block(diff)))
             .into_any_element(),
-        ChatItemKind::Plan { steps } => compact
+        ChatItemKind::Plan { steps } => row
             .child(
                 div()
                     .text_size(px(12.))
@@ -228,7 +257,7 @@ pub(super) fn item_block(
                     )
             }))
             .into_any_element(),
-        ChatItemKind::Note { text } => block
+        ChatItemKind::Note { text } => row
             .child(
                 div()
                     .text_size(px(12.))

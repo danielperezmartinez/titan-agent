@@ -234,10 +234,13 @@ threads = {
                           "diff": "@@ -0,0 +1,6 @@\n+#[test]\n+fn rename_in_same_folder() {\n"
                                   "+    let f = Fixture::new();\n+    f.rename(\"a\", \"b\").unwrap();\n"
                                   "+    assert!(f.exists(\"b\"));\n+}"}]}),
-                     ("t1", agent("Creado sftp_rename_acceptance.rs con 6 tests:\n\n| Apartado | Test |\n"
-                                  "| --- | --- |\n| C1 | rename_in_same_folder |\n"
-                                  "| C2 | existing_target_is_refused |\n| C3 | outside_root_is_refused |\n"
-                                  "| C4 | progress_events_in_order |")),
+                     ("t1", agent("## Tests de aceptación\n\nCreado `sftp_rename_acceptance.rs` "
+                                  "con **4 tests**, uno por apartado:\n\n"
+                                  "- C1 `rename_in_same_folder`\n- C2 `existing_target_is_refused`\n"
+                                  "- C3 `outside_root_is_refused`\n- C4 `progress_events_in_order`\n\n"
+                                  "Para ejecutarlos:\n\n```\ncargo test -p shared "
+                                  "--test sftp_rename_acceptance\n```\n\n"
+                                  "> Compilan; *fallan* hasta que exista la implementación.")),
                  ]},
     "th-mec": {"cwd": os.path.join(WT, "sftp-renombrar"), "source": "exec",
                "preview": "Eres el AYUDANTE MECÁNICO de un equipo.", "updated": NOW_S - 700,

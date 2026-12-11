@@ -5,7 +5,7 @@ Resumen: 'Versión 0.8.0, después de la 0.7.0 (que trae la vista «conversació
 Decisiones: 'Investigación y diseño con el usuario el 2026-11-17 (sesión «chat-sesion», lanzada desde control-3b): Codex y Claude a la vez; titan-team con cliente JSON-RPC propio (ADR-0013); rol ocupado → cola oficial; previa y decisión visual; ADR-0012 y ADR-0013 aceptadas por el usuario el mismo día; decisión visual aceptada tras revisar la previa; un solo campo de texto para «Nueva sesión» y el chat; menú `/`; diffs, permisos, preguntas y planes en el chat. Al diseñar la 0.7.0 (mismo día) el usuario decidió que el chat va en la 0.8.0, sobre la estructura de la 0.7.0. La versión se acuerda en cada PR.'
 Bloqueada: []
 Fecha de creación: 2026-11-17T23:30:00+01:00
-Última modificación: 2026-11-19T23:45:00+01:00
+Última modificación: 2026-12-11T12:00:00+01:00
 ---
 
 # Chat de sesión con Codex y Claude Code
@@ -547,12 +547,21 @@ menores. Decisiones:
 - ruta de `edita` en body.
 
 **Aplazado** (anotado para la PR 3 o siguiente):
-- un solo bloque por turno con un único prefijo;
-- interpretar markdown;
 - cursor de bloque;
 - `[^]` en el diff de la petición;
-- `[>]` junto al prefijo mientras trabaja;
-- escenas de plan, diff desplegado y petición respondida.
+- escenas de plan y de petición respondida (el app-server falso no emite
+  `turn/plan/updated` ni la nota de la respuesta: necesitan clics o
+  notificaciones en vivo).
+
+**Cerrado antes de integrar** (2026-12-11, sesión «titan-agent: chat 0.8»):
+- un solo bloque por turno con un único prefijo (`titan_agent::chat::rows`,
+  puro y probado en `tests/chat_layout.rs`);
+- markdown del texto del agente (`titan_agent::markdown`: títulos, listas,
+  citas, código cercado, `código`, **negrita** y *cursiva*; vista en
+  `app/chat_markdown.rs`);
+- `[>]` junto al prefijo del turno que trabaja;
+- escena `chat-desplegado` (razonamiento y diff desplegados, con markdown),
+  con `TITAN_AGENT_DEMO_EXPAND=1`.
 
 **Verificación** (local, 2026-11-19):
 - fmt, clippy `-D warnings` y `cargo test --workspace` en verde, 272 tests;
