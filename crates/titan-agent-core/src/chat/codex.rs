@@ -482,7 +482,7 @@ pub fn codex_answer(kind: &RequestKind, answer: &ChatAnswer) -> Result<Value, St
                 ChatAnswer::Allow { session: true } => "acceptForSession",
                 ChatAnswer::Deny => "decline",
                 ChatAnswer::Cancel => "cancel",
-                ChatAnswer::Answers { .. } => return wrong(),
+                _ => return wrong(),
             };
             Ok(json!({"decision": decision}))
         }
@@ -510,6 +510,8 @@ pub fn answer_note(answer: &ChatAnswer) -> String {
         ChatAnswer::Deny => "denegar".to_string(),
         ChatAnswer::Cancel => "cancelar el turno".to_string(),
         ChatAnswer::Answers { answers } => answers.values().cloned().collect::<Vec<_>>().join(", "),
+        ChatAnswer::Reject { reason } => format!("rechazar: {reason}"),
+        ChatAnswer::Terminal => "en el terminal".to_string(),
     };
     format!("respondiste «{said}»")
 }

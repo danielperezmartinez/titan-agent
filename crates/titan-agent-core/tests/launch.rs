@@ -19,6 +19,7 @@ fn spec(agent: AgentCli) -> LaunchSpec {
         }
         .into(),
         brief: "  \n  Repair the example\nKeep this second line.  ".into(),
+        settings: None,
     }
 }
 

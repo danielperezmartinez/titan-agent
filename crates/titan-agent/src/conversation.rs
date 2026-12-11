@@ -26,12 +26,11 @@ pub enum SessionBody {
     Chat,
 }
 
-/// What a session shows when it is opened: the chat for Codex, the
-/// terminal for Claude Code (its chat comes later).
+/// What a session shows when it is opened: its chat, for Codex and (since
+/// 0.8.4) Claude Code.
 pub fn default_body(agent: AgentCli) -> SessionBody {
     match agent {
-        AgentCli::Codex => SessionBody::Chat,
-        AgentCli::ClaudeCode => SessionBody::Terminal,
+        AgentCli::Codex | AgentCli::ClaudeCode => SessionBody::Chat,
     }
 }
 

@@ -123,6 +123,11 @@ impl MainView {
             effort: chosen.effort,
             permission: chosen.permission,
             brief: self.new.brief.read(cx).text().to_string(),
+            // The daemon's hooks, so the chat can answer its dialogs.
+            settings: match agent {
+                AgentCli::ClaudeCode => self.claude_settings.clone(),
+                AgentCli::Codex => None,
+            },
         })
     }
 

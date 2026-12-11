@@ -70,6 +70,9 @@ pub struct TerminalView {
     /// Text being composed (a dead key or an IME), shown at the cursor
     /// until the input handler commits it.
     marked: Option<String>,
+    /// Text to type once the terminal is attached (a Claude Code command
+    /// from the chat's menu, without Enter).
+    typed: Option<String>,
 }
 
 impl TerminalView {
@@ -95,6 +98,16 @@ impl TerminalView {
             ended: None,
             scroll_rest: 0.0,
             marked: None,
+            typed: None,
+        }
+    }
+
+    /// Types `text` (no Enter) now, or as soon as the terminal is attached.
+    pub fn type_later(&mut self, text: &str) {
+        if self.terminal.is_some() {
+            self.send(text.as_bytes());
+        } else {
+            self.typed = Some(text.to_string());
         }
     }
 
@@ -122,6 +135,9 @@ impl TerminalView {
             self.parser = Processor::new();
         }
         self.terminal = Some(terminal);
+        if let Some(text) = self.typed.take() {
+            self.send(text.as_bytes());
+        }
         cx.notify();
     }
 

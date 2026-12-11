@@ -5,6 +5,7 @@
 
 mod claude;
 mod codex;
+mod hook;
 mod hub;
 mod projects;
 mod teams;
@@ -24,8 +25,11 @@ use titan_agent_core::session::AgentCli;
 fn main() {
     let mut args = std::env::args().skip(1);
     let mut explicit_socket = std::env::var("TITAN_AGENTD_SOCKET").ok();
+    let mut hook_mode = false;
     while let Some(arg) = args.next() {
         match arg.as_str() {
+            // Claude Code's hooks (ADR-0012 §3): `hook [--socket <ruta>]`.
+            "hook" => hook_mode = true,
             "--version" | "-V" => {
                 println!("titan-agentd {}", env!("CARGO_PKG_VERSION"));
                 return;
@@ -35,9 +39,22 @@ fn main() {
                 println!("{}", resolve_socket(explicit_socket.as_deref()).display());
                 return;
             }
+            // The `--settings` of the Claude Code hooks for this socket.
+            "--print-hook-settings" => {
+                let socket = resolve_socket(explicit_socket.as_deref());
+                match hook::command(&socket) {
+                    Some(command) => println!(
+                        "{}",
+                        titan_agent_core::chat::claude::hooks::hook_settings(&command)
+                    ),
+                    None => std::process::exit(1),
+                }
+                return;
+            }
             "--help" | "-h" => {
                 println!(
-                    "titan-agentd {}\n\nUso: titan-agentd [--socket <ruta>] [--print-socket] [--version]\n\n\
+                    "titan-agentd {}\n\nUso: titan-agentd [--socket <ruta>] [--print-socket] [--print-hook-settings] [--version]\n\
+                     \x20      titan-agentd hook [--socket <ruta>]  (hooks de Claude Code)\n\n\
                      Variables: TITAN_AGENTD_SOCKET (ruta del socket), TITAN_AGENTD_POLL_MS\n\
                      (intervalo de sondeo), TITAN_AGENTD_CLAUDE y TITAN_AGENTD_CODEX (ejecutables).",
                     env!("CARGO_PKG_VERSION")
@@ -52,6 +69,9 @@ fn main() {
     }
 
     let socket = resolve_socket(explicit_socket.as_deref());
+    if hook_mode {
+        std::process::exit(hook::run(&socket));
+    }
     let config = Config {
         claude: std::env::var("TITAN_AGENTD_CLAUDE").unwrap_or_else(|_| "claude".into()),
         codex: std::env::var("TITAN_AGENTD_CODEX").unwrap_or_else(|_| "codex".into()),
@@ -70,6 +90,7 @@ fn main() {
             std::env::var("XDG_CONFIG_HOME").ok().as_deref(),
             std::env::var("HOME").ok().as_deref(),
         ),
+        hook_command: hook::command(&socket),
     };
     let hub = Hub::with_updater(config, update::Updater::from_env());
     spawn_claude_poller(Arc::clone(&hub));

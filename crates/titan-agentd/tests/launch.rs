@@ -122,6 +122,7 @@ impl Fixture {
             }
             .into(),
             brief: brief.into(),
+            settings: None,
         }
     }
     fn calls(&self, agent: &str) -> usize {

@@ -250,9 +250,10 @@ fn composer_byte_triggers_ranking_selection_and_acceptance() {
 #[test]
 fn session_body_defaults_and_terminal_monitor_transitions() {
     assert!(matches!(default_body(AgentCli::Codex), SessionBody::Chat));
+    // PR 3 (0.8.4): Claude Code has its chat too.
     assert!(matches!(
         default_body(AgentCli::ClaudeCode),
-        SessionBody::Terminal
+        SessionBody::Chat
     ));
     assert!(matches!(
         toggle_terminal(&SessionBody::Chat, AgentCli::Codex),
@@ -264,7 +265,7 @@ fn session_body_defaults_and_terminal_monitor_transitions() {
     ));
     assert!(matches!(
         toggle_terminal(&SessionBody::Terminal, AgentCli::ClaudeCode),
-        SessionBody::Terminal
+        SessionBody::Chat
     ));
     let older = TaskId {
         folder: "/fixture/project".into(),

@@ -42,7 +42,13 @@ pub struct Config {
     pub home: Option<PathBuf>,
     /// Settings folder of titan-agent, for `projects.json`.
     pub config_dir: Option<PathBuf>,
+    /// The command of the Claude Code hooks (`'<titan-agentd>' hook
+    /// --socket '<socket>'`, ADR-0012 §3), if the daemon knows its path.
+    pub hook_command: Option<String>,
 }
+
+/// The `client` of `hello` that `titan-agentd hook` sends.
+pub const HOOK_CLIENT: &str = "titan-agentd hook";
 
 pub struct Hub {
     pub config: Config,
@@ -302,7 +308,10 @@ impl Hub {
             return;
         }
         match message.request {
-            Request::Hello { protocol, .. } => {
+            Request::Hello {
+                protocol,
+                client: name,
+            } => {
                 let mut state = self.lock();
                 if protocol != PROTOCOL_VERSION {
                     if let Some(id) = id {
@@ -320,7 +329,10 @@ impl Hub {
                     return;
                 }
                 *hello_done = true;
-                if let Some(c) = state.clients.get_mut(&client) {
+                // A hook is not a window (the updater's safe condition).
+                if name != HOOK_CLIENT
+                    && let Some(c) = state.clients.get_mut(&client)
+                {
                     c.hello = true;
                 }
                 if let Some(id) = id {
@@ -331,6 +343,11 @@ impl Hub {
                             &HelloResult {
                                 protocol: PROTOCOL_VERSION,
                                 daemon: env!("CARGO_PKG_VERSION").into(),
+                                claude_settings: self
+                                    .config
+                                    .hook_command
+                                    .as_deref()
+                                    .map(titan_agent_core::chat::claude::hooks::hook_settings),
                             },
                         ),
                     );
@@ -469,6 +486,7 @@ impl Hub {
             | Request::ChatMenu { .. }
             | Request::ChatCommand { .. }
             | Request::ChatFiles { .. }) => self.chat_request(client, id, request),
+            Request::Hook { input } => self.hook(client, id, input),
             Request::ProjectRemove { root } => {
                 let mut state = self.lock();
                 let answer = state.projects.remove(&root);

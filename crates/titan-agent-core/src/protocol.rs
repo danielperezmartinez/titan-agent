@@ -165,6 +165,18 @@ pub enum Request {
     /// Files of the session's folder that match `query`, for `@`.
     /// Answered with [`ChatFilesResult`].
     ChatFiles { session: String, query: String },
+    /// A Claude Code hook (`titan-agentd hook`, ADR-0012 §3) with the
+    /// hook's input. Answered with [`HookResult`] once the user answers in
+    /// the chat, or at once with no output when the session's chat is not
+    /// open.
+    Hook { input: serde_json::Value },
+}
+
+/// Answer of `hook`: what the hook prints; `None`, no decision.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HookResult {
+    #[serde(default)]
+    pub output: Option<serde_json::Value>,
 }
 
 /// Answer of `chat_open`: the conversation so far.
@@ -269,6 +281,10 @@ pub struct UpdateStatus {
 pub struct HelloResult {
     pub protocol: u32,
     pub daemon: String,
+    /// The `--settings` of the hooks for Claude Code launches (ADR-0012
+    /// §3); absent from daemons that do not have them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_settings: Option<String>,
 }
 
 /// Answer to [`Request::Attach`].

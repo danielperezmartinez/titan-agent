@@ -48,6 +48,17 @@ pub fn describe(request: &Request) -> Option<String> {
             session, command, ..
         } => format!("chat_command {session} {command}"),
         Request::ChatFiles { session, .. } => format!("chat_files {session}"),
+        Request::Hook { input } => format!(
+            "hook {} {}",
+            input
+                .get("hook_event_name")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("?"),
+            input
+                .get("tool_name")
+                .and_then(serde_json::Value::as_str)
+                .unwrap_or("?")
+        ),
     })
 }
 
@@ -107,6 +118,7 @@ mod tests {
                 effort: "high".into(),
                 permission: "read-only".into(),
                 brief: "private brief".into(),
+                settings: None,
             },
             command: "codex -- 'private brief'".into(),
         };
