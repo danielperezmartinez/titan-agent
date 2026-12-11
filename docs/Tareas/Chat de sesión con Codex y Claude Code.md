@@ -5,7 +5,7 @@ Resumen: 'Versión 0.8.0, después de la 0.7.0 (que trae la vista «conversació
 Decisiones: 'Investigación y diseño con el usuario el 2026-11-17 (sesión «chat-sesion», lanzada desde control-3b): Codex y Claude a la vez; titan-team con cliente JSON-RPC propio (ADR-0013); rol ocupado → cola oficial; previa y decisión visual; ADR-0012 y ADR-0013 aceptadas por el usuario el mismo día; decisión visual aceptada tras revisar la previa; un solo campo de texto para «Nueva sesión» y el chat; menú `/`; diffs, permisos, preguntas y planes en el chat. Al diseñar la 0.7.0 (mismo día) el usuario decidió que el chat va en la 0.8.0, sobre la estructura de la 0.7.0. La versión se acuerda en cada PR.'
 Bloqueada: []
 Fecha de creación: 2026-11-17T23:30:00+01:00
-Última modificación: 2026-11-19T21:10:00+01:00
+Última modificación: 2026-12-11T12:00:00+01:00
 ---
 
 # Chat de sesión con Codex y Claude Code
@@ -207,6 +207,433 @@ hallazgos de la prueba manual.
 - comprobaciones de «Comprobaciones y compuerta de "Hecha"» en verde;
 - PR integrada con la versión acordada.
 
+## PR 2 · Contrato (chat de Codex)
+
+Fijado por el director antes de los tests de Sol (encargo `v08-pr2`,
+especificación completa en `.agents/state/v08-pr2/encargo.md`).
+Desviación de ADR-0012 §2 acordada aquí: **cada envío va por la cola oficial
+(`thread/queue/add`)**, también con el hilo libre (el spike comprobó que
+entonces arranca ya), así que la app no usa nunca `turn/start` y no puede
+dirigir un turno que empiece entre leer el estado y enviar. Los comandos
+de modelo, modo y permisos van por `thread/settings/update`.
+
+**C1. Tipos de la conversación** (`titan_agent_core::chat`, firmas abajo).
+Forma en el protocolo (serde):
+- `ChatItem` = `{"id", "turn", "done", "kind": "<tipo>", …campos del tipo}`
+  con `kind` ∈ `user {text}`, `agent {text}`, `reasoning {text}`, `command
+  {command, exit_code?}`, `file_change {paths, diff}`, `plan {steps: [{text,
+  status: pending|in_progress|completed}]}`, `turn_diff {diff}`, `note
+  {text}`.
+- `ChatState` = `{"session", "status", "queue": [{id, text}], "requests":
+  [ChatRequest], "detail"?}`, `status` ∈ `idle`, `working`, `waiting`,
+  `read_only`, `unreadable`.
+- `ChatRequest` = `{"id", "turn", "kind", …}` con `kind` ∈ `command
+  {command, cwd?, reason?}`, `files {paths, diff, reason?}`, `question
+  {questions: [{id, header, question, options: [{label, description}],
+  other}]}`, `elicitation {server, message}`.
+- `ChatAnswer` = `{"kind": "allow", "session": bool}` · `{"kind": "deny"}` ·
+  `{"kind": "cancel"}` · `{"kind": "answers", "answers": {id: texto}}`.
+- `MenuEntry` = `{"label", "description", "group", "action"}`, `action` =
+  `{"kind": "insert", "text"}` · `{"kind": "command", "command", "args":
+  {clave: valor}}` · `{"kind": "terminal", "text"}`.
+- `clip_text(t)`: `t` si tiene como mucho `CHAT_TEXT_MAX` (20 000)
+  caracteres; si no, sus primeros 19 999 caracteres y `…`.
+
+**C2. Conversión de Codex** (`CodexChat`, puro). Para el hilo `T`:
+- Se ignora todo mensaje cuyo `params.threadId` no sea `T`.
+- `load_turns(data)`: `data` es la lista de turnos de `thread/turns/list`
+  (**del más reciente al más antiguo**), cada uno `{id, items}`; deja los
+  ítems de todos, **del más antiguo al más reciente** y en el orden de cada
+  turno, convertidos con la tabla de abajo y `done = true`.
+- Ítems (`params.item` de `item/started` y `item/completed`, y los de
+  `load_turns`), con `id` = `item.id` y `turn` = `params.turnId` (o el `id`
+  del turno):
+  - `userMessage` → `user`, `text` = los `content[].text` de tipo `text`
+    unidos con `\n`;
+  - `agentMessage` → `agent`, `text` = `item.text`;
+  - `reasoning` → `reasoning`, `text` = `item.summary` (lista de cadenas)
+    unida con `\n`;
+  - `commandExecution` → `command`, `command` = `unwrap_shell(item.command)`,
+    `exit_code` = `item.exitCode`;
+  - `fileChange` → `file_change`, `paths` = `changes[].path`, `diff` = los
+    `changes[].diff` unidos con `\n`;
+  - cualquier otro tipo: nada.
+  `item/started` da `done = false`; `item/completed`, `done = true`. Una
+  versión nueva de un ítem conserva su `id` y su sitio en la lista.
+- `item/agentMessage/delta {itemId, delta}` y
+  `item/reasoning/summaryTextDelta {itemId, delta}` añaden `delta` al texto
+  del ítem `itemId` (si existe) y lo devuelven (`done = false`).
+- `turn/plan/updated {turnId, plan: [{step, status}]}` → ítem `plan` con id
+  `plan-<turnId>` (`status`: `pending`, `inProgress` → `in_progress`,
+  `completed`), `done` = todos completados.
+- `turn/diff/updated {turnId, diff}` se guarda; al llegar el
+  `turn/completed` de ese turno se añade un ítem `turn_diff` con id
+  `diff-<turnId>`, `done = true`, **al final**.
+- Textos y diffs pasan por `clip_text`. Se guardan como mucho `CHAT_ITEMS`
+  (300) ítems: al pasar, se quitan los más antiguos.
+- Estado: `turn/started` → turno en curso = `params.turn.id`;
+  `turn/completed` → ninguno. `set_status({"type": "active", …})` → turno en
+  curso (id desconocido, `""`); `idle` u otro → ninguno. `status` =
+  `waiting` si hay peticiones; si no, `working` con turno en curso; si no,
+  `idle`. `set_queue(result)`: `queue` = `result.data[]` → `{id, text}` con
+  `text` = los `input[].text` de tipo `text` unidos con `\n`.
+- **Peticiones del servidor** (mensajes con `id` y `method`); el `id` de la
+  `ChatRequest` es el `id` JSON-RPC como texto (número → sus cifras; cadena
+  → ella misma), `turn` = `params.turnId`:
+  - `item/commandExecution/requestApproval` → `command` (`command` =
+    `unwrap_shell(params.command)`, `cwd`, `reason`);
+  - `item/fileChange/requestApproval` → `files`, con `paths` y `diff` del
+    ítem `file_change` de id `params.itemId` (vacíos si no está), `reason`;
+  - `item/tool/requestUserInput` → `question` (`questions[]`: `id`,
+    `header`, `question`, `options[]` `{label, description}`, `other` =
+    `isOther`);
+  - `mcpServer/elicitation/request` → `elicitation` (`server` =
+    `serverName`, `message` = `message`, o `description`, o `""`);
+  - otro método: nada (no se responde).
+- `serverRequest/resolved {requestId}` de una petición que espera: sale de
+  `requests` y se añade un ítem `note` con id `note-<id>`, texto
+  `respondida en otra pantalla`, `done = true`.
+- `apply` devuelve lo que cambió, en orden: `Item` por cada ítem nuevo o
+  cambiado, `Request` por cada petición nueva y `State` cuando cambió el
+  estado (status, cola o peticiones). Una petición nueva da `Request` y
+  `State`.
+- `answer(id, respuesta)`: la petición sale de `requests`; devuelve (el
+  `id` JSON-RPC original, el resultado de `codex_answer`, un ítem `note` de
+  id `note-<id>`, `done = true`, texto `answer_note(respuesta)`). Error si
+  la petición no espera o la respuesta no encaja (y entonces sigue
+  esperando).
+
+**C3. Respuestas** (`codex_answer`, `answer_note`):
+
+| Petición | Respuesta | Resultado JSON-RPC |
+| --- | --- | --- |
+| `command`, `files` | `allow {session: false}` | `{"decision": "accept"}` |
+| `command`, `files` | `allow {session: true}` | `{"decision": "acceptForSession"}` |
+| `command`, `files` | `deny` | `{"decision": "decline"}` |
+| `command`, `files` | `cancel` | `{"decision": "cancel"}` |
+| `question` | `answers {id: texto}` | `{"answers": {id: {"answers": [texto]}}}` (una por pregunta respondida) |
+| `elicitation` | `allow` | `{"action": "accept", "content": {}}` |
+| `elicitation` | `deny` | `{"action": "decline"}` |
+| `elicitation` | `cancel` | `{"action": "cancel"}` |
+
+Cualquier otra combinación es un error. `answer_note`: `respondiste
+«permitir»`, `respondiste «permitir en esta sesión»`, `respondiste
+«denegar»`, `respondiste «cancelar el turno»`, y para `answers`, `respondiste
+«<textos en el orden de sus ids, unidos con ", ">»`.
+
+**C4. Menú `/` de Codex** (`codex_menu(models, modes, profiles, skills)`,
+con los `result` de `model/list`, `collaborationMode/list`,
+`permissionProfile/list` y `skills/list`), en este orden y grupo:
+1. `comandos`: `/compact` («resumir la conversación») → `command
+   "compact"`, sin argumentos;
+2. `modos`: por cada `data[]` de modos, `/<mode>` (descripción `name`) →
+   `command "mode" {"mode": <mode>}`;
+3. `modelos`: por cada `data[]` con `hidden` distinto de `true`, `/model
+   <id>` (descripción `displayName`) → `command "model" {"model": <id>}`;
+4. `permisos`: por cada `data[]` con `allowed` distinto de `false`,
+   `/permisos <id sin «:» inicial>` (descripción `""`) → `command
+   "permissions" {"profile": <id>}`;
+5. `skills`: por cada skill de cada `data[].skills[]` (sin repetir nombre),
+   `$<name>` (descripción `description`) → `insert "$<name> "`.
+
+`skill_inputs(texto, skills)`: por cada palabra `$<name>` del texto (separada
+por espacios) que sea una skill de `skills`, `{"type": "skill", "name",
+"path"}` (su `path` de `skills/list`), una vez por skill y en orden.
+`unwrap_shell`: si el programa (sin su ruta) es `sh`, `bash` o `zsh` seguido
+de `-lc ` o `-c `, el guion sin unas comillas simples o dobles exteriores; si
+no, la orden tal cual.
+
+**C5. Protocolo** (ampliación compatible de ADR-0007; `PROTOCOL_VERSION`
+sigue en 1). Peticiones y respuestas:
+
+| Método | Params | Resultado |
+| --- | --- | --- |
+| `chat_open` | `{session}` | `ChatSnapshot {session, items, state}` |
+| `chat_close` | `{session}` | `{}` |
+| `chat_send` | `{session, text}` | `ChatSendResult {outcome: started \| queued, id}` |
+| `chat_unqueue` | `{session, id}` | `{}` |
+| `chat_interrupt` | `{session}` | `{}` |
+| `chat_answer` | `{session, request, answer: ChatAnswer}` | `{}` |
+| `chat_menu` | `{session}` | `ChatMenuResult {entries}` |
+| `chat_command` | `{session, command, args}` | `{}` |
+| `chat_files` | `{session, query}` | `ChatFilesResult {files}` |
+
+Eventos (solo a los clientes que tienen ese chat abierto): `chat_item
+{session, item}`, `chat_state` (el `ChatState`, con su `session`) y
+`chat_request {session, request}`. Errores (`{"code", "message"}`):
+- `not_found`: la sesión no existe;
+- `unsupported`: no es una sesión de Codex (en esta PR, también Claude
+  Code);
+- `chat_closed`: ese cliente no tiene abierto el chat (todos menos
+  `chat_open` y `chat_close`);
+- `bad_request`: `text` vacío o solo espacios en `chat_send`; `command`
+  desconocido en `chat_command`;
+- `request_gone`: `chat_answer` a una petición que no espera, o con una
+  respuesta que no encaja;
+- `codex`: Codex no está disponible o respondió un error (el mensaje lo
+  dice).
+
+**C6. Abrir y cerrar** (daemon, Codex). `chat_open` de `cx:<T>`:
+- conecta al app-server compartido (el socket de `codex app-server daemon
+  version`), `initialize` con `experimentalApi: true`, y luego
+  `thread/resume {threadId: T}`, `thread/turns/list {threadId: T, limit:
+  20}` y `thread/queue/list {threadId: T}`;
+- responde el `ChatSnapshot` con los ítems del historial (C2,
+  `load_turns`), el estado de `thread.status` del resume y la cola;
+- **una sola conexión por sesión**, aunque la abran varios clientes;
+  `chat_close` del último (o su desconexión) hace `thread/unsubscribe
+  {threadId: T}` y cierra la conexión;
+- cada mensaje del servidor pasa por `CodexChat::apply` y sus cambios se
+  envían como `chat_item`, `chat_request` y `chat_state` a todos los
+  clientes que lo tienen abierto.
+
+**C7. Enviar, quitar y detener.**
+- `chat_send`: **siempre** `thread/queue/add {threadId: T,
+  clientUserMessageId: <uuid nuevo>, input: [{"type": "text", "text"},
+  …skill_inputs(text, skills de la carpeta)]}`; luego `thread/queue/list`.
+  Si el mensaje ya no está en la cola, `outcome = started`; si está,
+  `queued`. `id` = `queuedSubmission.id`. Nunca `turn/start` ni
+  `turn/steer`. Después se envía el `chat_state` con la cola.
+- `chat_unqueue {id}`: `thread/queue/delete {threadId: T,
+  queuedSubmissionId: id}`, luego `thread/queue/list` y `chat_state`.
+- `thread/queue/changed {threadId: T}`: `thread/queue/list` y `chat_state`
+  si cambió.
+- `chat_interrupt`: `turn/interrupt {threadId: T, turnId: <turno en
+  curso>}`; sin turno en curso conocido, no envía nada y responde `{}`.
+
+**C8. Peticiones al usuario.** `chat_answer {request, answer}`: con
+`CodexChat::answer`, envía al app-server la respuesta JSON-RPC (`{"id": <id
+original>, "result": …}`), y emite el ítem `note` y el `chat_state` sin la
+petición. Si otro cliente (o el terminal) respondió antes, llega
+`serverRequest/resolved` y la petición desaparece (C2). La app nunca
+responde sola.
+
+**C9. Menú, comandos y `@`.**
+- `chat_menu`: `model/list {}`, `collaborationMode/list {}`,
+  `permissionProfile/list {cwd}`, `skills/list {cwds: [cwd]}` (cwd = la
+  carpeta de la sesión) → `codex_menu`.
+- `chat_command`: `compact` → `thread/compact/start {threadId: T}`; `model
+  {model}` → `thread/settings/update {threadId: T, model}`; `mode {mode}`
+  → `thread/settings/update {threadId: T, collaborationMode: {mode,
+  settings: {model: <modelo del hilo>}}}`; `permissions {profile}` →
+  `thread/settings/update {threadId: T, permissions: profile}`.
+- `chat_files {query}`: `fuzzyFileSearch {query, roots: [cwd]}` → `files` =
+  los `path` de `result.files`, como mucho 20, en su orden.
+
+**C10. Modelo del chat en la interfaz** (`titan_agent::chat`, puro).
+- `ChatView::from_snapshot` guarda sesión, ítems y estado.
+- `apply(evento)`: `chat_item` de su sesión añade el ítem o sustituye **en
+  su sitio** al de su `id`; `chat_state` de su sesión sustituye el estado;
+  `chat_request` de su sesión añade la petición a `state.requests` si su
+  `id` no está; devuelve `true`. De otra sesión u otro evento: no cambia
+  nada y devuelve `false`.
+- `status_line`: `idle` → `libre · se envía ya`; `working` → `trabajando ·
+  irá a la cola`; `waiting` → `te necesita · responde arriba`;
+  `read_only` → `solo lectura: sesión interactiva en otro terminal`;
+  `unreadable` → `no se puede leer la conversación con esta versión: usa el
+  terminal`.
+- `prefix`: `user` → `tú ›`; `agent` → `cx <modelo> ›` (Codex) o `cl
+  <modelo> ›` (Claude Code); el resto, `None`.
+- `diff_lines`: cada línea con su clase: empieza por `diff --git`,
+  `index `, `--- ` o `+++ ` → `Header`; por `@@` → `Hunk`; por `+` →
+  `Added`; por `-` → `Removed`; el resto → `Context`.
+- `plan_marker`: `pending` → `[ ]`, `in_progress` → `[>]`, `completed` →
+  `[ok]`.
+
+**C11. Menú del campo de texto** (`titan_agent::composer_menu`, puro).
+- `trigger(texto, cursor)` (offsets en bytes):
+  - `Slash` si el texto empieza por `/`, el cursor está después de él y no
+    hay espacio ni salto de línea entre ambos; `start = 0`, `query` = lo que
+    hay entre `/` y el cursor;
+  - `At` si la palabra que acaba en el cursor (desde el último espacio,
+    tabulador o salto de línea anterior, o el principio) empieza por `@`;
+    `start` = su `@`, `query` = lo que sigue hasta el cursor;
+  - si no, `None`. `/` en medio del texto no abre nada.
+- `filter(etiquetas, query)`: sin distinguir mayúsculas, primero las que,
+  quitando un `/`, `$` o `@` inicial, empiezan por la query, y luego las
+  que la contienen, cada grupo en su orden; query vacía → todas.
+- `Selection`: `new(len)` en 0; `down` avanza y del último vuelve al 0;
+  `up` retrocede y del 0 va al último; con `len = 0` no cambia.
+- `accept(trigger, cursor, acción)`: `insert` → `Replace {start..cursor,
+  text}`; `command` → `Command {command, args, start..cursor}`; `terminal`
+  → `Terminal {text, start..cursor}`.
+
+**C12. Cuerpo de la sesión** (`titan_agent::conversation`, puro).
+- `default_body(Codex)` = `Chat`; `default_body(ClaudeCode)` = `Terminal`.
+- `toggle_terminal(cuerpo, agente)`: `Chat` → `Terminal`; `Terminal` →
+  `default_body(agente)`; `Monitor` → `Terminal`.
+- `toggle_monitor` (ya existe) también pasa de `Chat` al monitor de la
+  tarea más reciente cuando la sesión dirige alguna.
+
+**C13. Monitor**: `TeamRun::from_events` convierte cada `user_turn {role,
+text}` en un mensaje del feed de `tú` a `role` con ese `text`
+(`FeedItem {from: Some("tú"), to: Some(role), text}`).
+
+### Criterios visuales (PR 2)
+
+Frente a `design/preview/Conversacion.dc.html` (estados 2, 3, 5 y el menú
+de 4) y la decisión visual «Conversación de sesión y campo de texto común»:
+
+1. **Bloques planos, sin burbujas**: cada bloque separado por un hairline,
+   con su prefijo de autor en su color (`tú ›` en `ink`, `cx <modelo> ›` en
+   cian); el texto del agente en `body`; razonamiento plegado en una línea
+   `mute` («pensando…»); órdenes como `$ orden · código N` con el `$` verde
+   o rojo.
+2. **Cambios y diffs**: `edita a, b` con `[v]` que despliega el diff sobre
+   `terminal-bg`, `+` en `success`, `-` en `danger`, cabeceras en `stone`;
+   el plan con `[ ]`, `[>]`, `[ok]`.
+3. **Peticiones**: bloque con borde izquierdo `warning` de 2 px y `[?]`,
+   qué pide (orden, o ficheros con su diff, o pregunta con sus opciones) y
+   los botones (`[ok] permitir` como primario, `permitir en esta sesión`,
+   `denegar`, `cancelar el turno`); respondida, queda una línea `mute`.
+4. **Cola y línea de estado**: mensajes en cola en `mute` con `[+] en cola`
+   y `[x] quitar`, bajo la conversación; la línea de estado sobre el campo
+   con el texto de C10 (y `[x] detener` cuando trabaja).
+5. **Campo y menú**: el campo común abajo (fondo `surface`, borde
+   `hairline`, `accent` con foco, radio 4 px, ayuda en `stone`); el menú `/`
+   flota sobre el campo en `surface-elevated` con `hairline-strong`, filas
+   con nombre y descripción `mute`, títulos de grupo, la fila elegida
+   marcada con la barra `accent`.
+
+## PR 2 · Resultado (rama `feat/chat-codex`, versión 0.8.3; la 0.8.1 fue la PR #26 y la 0.8.2 la #25)
+
+**Hecho**: chat de las sesiones de Codex. El núcleo tiene los tipos y la
+conversión (`chat.rs`, `chat/codex.rs`) y el protocolo `chat_*` (anotado en
+ADR-0007). El daemon abre una conexión suscrita por chat abierto
+(`hub/chat.rs`, `hub/chat/worker.rs`), y **cada envío va por la cola
+oficial**. La interfaz tiene modelos puros (`titan_agent::chat`,
+`composer_menu`, `conversation`) y la vista (`app/chat_view.rs`,
+`app/chat_blocks.rs`), que sustituye a `thread_view.rs`: el clic en un rol
+del monitor abre su chat. Los turnos del usuario salen en el feed del
+monitor. La previa `Conversacion.dc.html` va integrada. El kit de demo trae
+las escenas del chat, y `scripts/demo/chat-real.sh` sirve para probarlo con
+el Codex real.
+
+**Tests**: 12 de aceptación de Sol en los `chat_acceptance.rs` del núcleo,
+del daemon y de la interfaz (turnos 1 y 2; el 2 añadió C13). Además, tests
+propios: unitarios del convertidor, 4 del daemon (`tests/chat.rs`: el falso,
+desconexión, hilo desconocido y dos aperturas simultáneas) y 4 de modelos
+puros (`tests/chat_models.rs`). El app-server falso programable está en
+`crates/titan-agentd/tests/support/mod.rs`.
+
+**Revisión de Sol** (high, `--gate`): `changes_requested`, 7 mayores y 5
+menores. Decisiones:
+
+| Hallazgo | Decisión |
+| --- | --- |
+| Dos aperturas a la vez crean dos conexiones | Aceptado: reserva atómica de la entrada; test de dos aperturas simultáneas |
+| Eventos posteriores al snapshot perdidos | Aceptado: la ventana guarda los que llegan antes de la respuesta y los aplica sobre el snapshot |
+| Un chat cuya conexión cae queda inservible | Aceptado: la entrada se retira (solo la del propio hilo) y los clientes reciben `chat_state` `unreadable` con el motivo |
+| Un Codex que no para de escribir bloquea los comandos | Aceptado: lotes de 200 mensajes entre comandos |
+| El menú aceptado con el cursor fuera de su disparador provoca un pánico | Aceptado: `still_open` antes de aceptar, con test |
+| `[t]` de un rol no listado no abre terminal | Aceptado: se crea y adjunta el terminal al pulsar `[t]` |
+| Lógica de la vista sin modelo puro | Aceptado en parte: `question_answers`, `window`, `still_open` y `field_hint` puros y probados; el mapeo de teclas del campo sigue en `composer.rs` (cinco teclas) |
+| Menú de más de 9 filas | Aceptado: la ventana de filas sigue a la selección |
+| `clip_text` en órdenes, plan y notas | Aceptado |
+| Error de `skills/list` ignorado al enviar | Aceptado: sale como error `codex` |
+| Modelo local cambiado antes de la respuesta | Aceptado |
+| Error de transporte tratado como `not_found` | Aceptado: sale como `codex` |
+
+**Evaluador visual** (subagente de Opus nuevo, 2 rondas). Notas de la ronda 1:
+3, 3, 4, 3, 4. Notas de la ronda 2: 3, 4, 4, 4, 4. Corregido:
+- líneas compactas para la actividad del agente;
+- marcadores de la línea de estado y `[x] detener` a la derecha;
+- ayuda del campo según el estado y en stone;
+- teclas del menú en la línea de estado, y el menú ya no la tapa;
+- un solo «pensando…» por tramo;
+- botones secundarios sobre canvas;
+- texto de la cola en body;
+- la fila elegida del menú no desplaza el texto;
+- ruta de `edita` en body.
+
+**Aplazado** (anotado para la PR 3 o siguiente):
+- cursor de bloque;
+- `[^]` en el diff de la petición;
+- escenas de plan y de petición respondida (el app-server falso no emite
+  `turn/plan/updated` ni la nota de la respuesta: necesitan clics o
+  notificaciones en vivo).
+
+**Cerrado antes de integrar** (2026-12-11, sesión «titan-agent: chat 0.8»):
+- un solo bloque por turno con un único prefijo (`titan_agent::chat::rows`,
+  puro y probado en `tests/chat_layout.rs`);
+- markdown del texto del agente (`titan_agent::markdown`: títulos, listas,
+  citas, código cercado, `código`, **negrita** y *cursiva*; vista en
+  `app/chat_markdown.rs`);
+- `[>]` junto al prefijo del turno que trabaja;
+- escena `chat-desplegado` (razonamiento y diff desplegados, con markdown),
+  con `TITAN_AGENT_DEMO_EXPAND=1`.
+
+**Verificación** (local, 2026-11-19):
+- fmt, clippy `-D warnings` y `cargo test --workspace` en verde, 272 tests;
+- gitleaks en cada commit;
+- capturas del kit de demo (7 escenas, PID comprobado);
+- prueba con el Codex real en un daemon aparte (socket y configuración
+  propios, hilo de prueba de luna borrado): abrir con historial, enviar
+  (sale `started` y arranca ya por la cola), respuesta en streaming,
+  `working` → `idle`, menú (84 entradas reales) y `@`.
+
+**Métricas PR 2** (de 21:10 a 23:40, con una pausa por el límite de uso):
+- **Claude (Opus)**: unas 130 respuestas, 180 k de salida y 73 M de lectura
+  de caché; 2 subagentes evaluadores (85 k y 80 k).
+- **Codex**: Sol tests, 2 turnos (567 k y 778 k de entrada, casi todo en
+  caché; 15 k y 16 k de salida); revisión high, 1,7 M de entrada (1,57 M en
+  caché) y 12 k de salida.
+
+### Carencias del equipo (PR 2)
+
+1. **Una firma copiada de memoria**: el contrato dio `from_events ->
+   TeamRun` y es `Option<TeamRun>`. Sol lo preguntó y costó un turno.
+   *Ajuste*: copiar del código también las firmas de lo que ya existe
+   (la skill ya lo dice; no lo hice).
+2. **Esqueleto sin formatear**: el `fmt` de Sol reformateó código de
+   producción y saltó el aviso de `allowed_paths`. *Propuesta*: `cargo fmt`
+   antes del commit del esqueleto (añadirlo a la skill).
+3. **Una carrera en los tests del daemon** (abrir el chat antes de que el
+   daemon descubra la sesión) destapó un caso real: los hilos no listados de
+   los roles. *Propuesta*: ninguna; fue útil.
+4. **El evaluador no puede ver la previa renderizada** (Firefox headless no
+   generó el PNG) y compara con los estilos del HTML. *Propuesta*: guardar
+   capturas de la previa junto a ella en `design/preview/`.
+
+### Prueba a mano (PR 2)
+
+**A. Interacción con datos inventados**: `scripts/demo/demo.sh probar hilo`
+
+1. Se abre el chat del rol de tests (Sol) → la conversación tiene
+   `[v] pensando…`, una orden `$ … · código 0` con el `$` verde y
+   `edita … [v]`; abajo, `[+] libre · se envía ya` y el campo con el foco y
+   la ayuda `escribe a tests · sftp-renombrar… · / comandos…`.
+2. Clic en `[v]` de `edita` → se despliega el diff (`+` verde, `-` rojo);
+   otro clic lo pliega.
+3. Escribe `/m` → el menú flota sobre el campo con modelos, comandos y
+   permisos; ↑↓ mueven la barra; Esc lo cierra sin borrar el texto.
+4. Borra y escribe `Mira @sync` → el menú `@` muestra dos ficheros; Enter
+   inserta `@src/sync/resume.rs ` en el texto.
+5. Clic en «estilos del editor» del árbol → una petición `[?] quiere editar
+   src/editor/sidebar.css` con su diff y cuatro botones; la línea de estado
+   dice `[?] te necesita · responde arriba`.
+6. Clic en `denegar` → la petición desaparece y queda la línea `[ok]
+   respondiste «denegar»`.
+7. Clic en «revisor» → `[+] en cola · Cuando acabes…` con `[x] quitar`, y
+   `[>] trabajando · irá a la cola` con `[x] detener` a la derecha.
+8. `[t] terminal` → se ve el terminal; otro `[t]` vuelve al chat.
+9. Cierra la ventana → la demo se para sola.
+
+**B. Codex real, daemon aparte** (unas pocas llamadas de luna):
+
+1. `scripts/demo/chat-real.sh up` → `Hilo de prueba: <id>`.
+2. `scripts/demo/chat-real.sh abrir` → se abre una ventana aparte; en
+   «otras carpetas», la sesión `prueba-chat` (cx luna). Ábrela → su chat
+   tiene «Di solo: listo para la prueba del chat» y la respuesta.
+3. Escribe `Di solo: hola` y Enter → `trabajando`, la respuesta aparece y
+   vuelve a `libre`.
+4. Escribe `Ejecuta sleep 20 y responde ok` y Enter. Mientras trabaja,
+   `Di solo: después` y Enter → sale `[+] en cola`; al acabar el primero,
+   arranca solo (sin interrumpirlo).
+5. Escribe `/` → modelos, modos y permisos reales; `@not` → `notas.txt`.
+6. Cierra la ventana y `scripts/demo/chat-real.sh down` → borra el hilo y la
+   carpeta.
+
 ## PR 1 · Contrato (titan-team por el app-server)
 
 Fijado por el director tras el spike, antes de los tests de Sol (encargo
@@ -405,6 +832,11 @@ mayores y 2 menores. Decisiones del director:
 **Hallado en la prueba con el Codex real** (antes de la revisión): un turno
 del usuario se registraba aunque luego el hilo saliera `busy`, y se habría
 contado dos veces. Corregido (resume antes de anunciar) y con test.
+
+**Integrada**: PR #16, squash `21e5e07` en `main` con autorización del
+usuario tras su prueba a mano (los 8 pasos, bien), CI en verde (`Cambios`,
+`Fugas`, `Verificar`, `Windows`). GitHub rechazó `--author-email` con el
+correo noreply y se integró sin él. Versión 0.8.0, sin Release.
 
 **Verificación** (local, 2026-11-19): `cargo fmt --all --check`, `cargo
 clippy --workspace --all-targets -- -D warnings` y `cargo test --workspace`
@@ -618,6 +1050,17 @@ usuario tocada.
   (ADR-0012 §3 lo daba por hecho); rechazarlo sí.
 - Detalle sin decisión: el envío necesita el `sessionId` completo (lo da
   `claude agents --json`).
+
+### Decisiones del usuario (2026-11-19)
+
+- **Claude con un turno en curso**: el chat **no envía** hasta que acabe
+  (línea de estado «trabajando · espera a que acabe»; el borrador se
+  conserva), por coherencia con «nunca dirigir» de Codex.
+- **Plan de Claude (`ExitPlanMode`)**: el chat muestra el plan, permite
+  **rechazarlo con un motivo** escrito por el usuario y **aprobarlo en el
+  terminal** (`[t]` abre el terminal con el diálogo). El usuario preguntó si
+  de verdad no se puede todo en el chat: con hooks no (probado de tres
+  formas en 2.1.328) y escribir en el TUI está descartado por ADR-0012.
 
 ## Verificación
 

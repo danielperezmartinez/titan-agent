@@ -8,7 +8,7 @@ Consecuencias: Cualquier cambio incompatible sube PROTOCOL_VERSION y el daemon r
 Reemplaza: []
 Reemplazada por: []
 Fecha de creación: 2026-11-15T11:36:00+01:00
-Última modificación: 2026-11-18T10:00:00+01:00
+Última modificación: 2026-11-19T22:30:00+01:00
 ---
 
 # ADR-0007 · Protocolo local de titan-agentd en NDJSON versionado
@@ -106,3 +106,18 @@ nuevos que un cliente anterior no usa.
 - **`attach` de un hilo de Codex no listado**: el daemon lo resuelve con
   `thread/read` y lo abre con el mismo `codex resume` que uno listado; si Codex
   tampoco lo conoce, sigue saliendo `unknown_session`.
+- **Chat de sesión** (0.8.0, 2026-11-19,
+  [[ADR-0012 Chat de sesión sobre las vías oficiales de cada CLI|ADR-0012]];
+  contrato completo en [[Tareas/Chat de sesión con Codex y Claude Code]],
+  «PR 2 · Contrato»). Peticiones: `chat_open {session}` → `ChatSnapshot
+  {session, items, state}`; `chat_close {session}` → `{}`; `chat_send
+  {session, text}` → `{outcome: started | queued, id}`; `chat_unqueue
+  {session, id}`, `chat_interrupt {session}` y `chat_answer {session,
+  request, answer}` → `{}`; `chat_menu {session}` → `{entries}`;
+  `chat_command {session, command, args}` → `{}`; `chat_files {session,
+  query}` → `{files}`. Eventos, solo para los clientes que tienen el chat
+  abierto: `chat_item {session, item}`, `chat_state` (el estado entero, con
+  su `session`) y `chat_request {session, request}`. Errores: `not_found`,
+  `unsupported`, `chat_closed`, `bad_request`, `request_gone` y `codex`.
+  `PROTOCOL_VERSION` sigue en 1. Como en `attach`, una clave `cx:<id>` que
+  el daemon no lista se busca en Codex con `thread/read`.

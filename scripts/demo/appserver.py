@@ -51,6 +51,8 @@ def answer(method, p):
     if method == "thread/list":
         rows = sorted(threads.items(), key=lambda kv: -kv[1]["updated"])
         return {"data": [meta(tid, t) for tid, t in rows], "nextCursor": None}
+    if method in MENU:
+        return MENU[method]
     tid = p.get("threadId", "")
     if tid not in threads:
         raise KeyError(f"thread not found: {tid}")
@@ -64,9 +66,45 @@ def answer(method, p):
         limit = int(p.get("limit") or len(rows))
         return {"data": rows[:limit], "nextCursor": "older" if len(rows) > limit else None}
     if method == "thread/turns/list":
-        status = "inProgress" if t.get("active") else "completed"
-        return {"data": [{"id": t["items"][-1][0], "status": status}], "nextCursor": None}
+        # The chat's history: every turn with its items, newest first.
+        turns = []
+        for n, (turn, item) in enumerate(t["items"]):
+            item = dict(item, id=item.get("id", f"{tid}-{n}"))
+            if not turns or turns[-1]["id"] != turn:
+                turns.append({"id": turn, "status": "completed", "items": []})
+            turns[-1]["items"].append(item)
+        if t.get("active") and turns:
+            turns[-1]["status"] = "inProgress"
+        turns.reverse()
+        limit = int(p.get("limit") or len(turns))
+        return {"data": turns[:limit], "nextCursor": None}
+    if method == "thread/resume":
+        return {"thread": meta(tid, t), "model": t.get("model")}
+    if method == "thread/queue/list":
+        return {"data": [{"id": q["id"], "input": [{"type": "text", "text": q["text"]}]}
+                         for q in t.get("queue", [])], "nextCursor": None}
+    if method in ("thread/unsubscribe", "thread/queue/add", "thread/queue/delete",
+                  "turn/interrupt", "thread/settings/update", "thread/compact/start"):
+        return {}
     raise KeyError(f"method not served by the demo: {method}")
+
+
+# The `/` menu of every chat: invented models, modes, permissions and skills.
+MENU = {
+    "model/list": {"data": [{"id": "gpt-6.1-sol", "displayName": "GPT-6.1-Sol"},
+                            {"id": "gpt-6-luna", "displayName": "GPT-6-Luna"}]},
+    "collaborationMode/list": {"data": [{"name": "Plan", "mode": "plan"},
+                                        {"name": "Default", "mode": "default"}]},
+    "permissionProfile/list": {"data": [{"id": ":read-only", "allowed": True},
+                                        {"id": ":workspace", "allowed": True}]},
+    "skills/list": {"data": [{"cwd": "", "skills": [
+        {"name": "equipo", "description": "encargar al equipo con tests de aceptación y revisión",
+         "path": "/demo/skills/equipo"},
+        {"name": "security-review", "description": "revisión de seguridad de los cambios",
+         "path": "/demo/skills/security-review"}]}]},
+    "fuzzyFileSearch": {"files": [{"path": "src/sync/resume.rs"},
+                                  {"path": "src/sync/lifecycle.rs"}]},
+}
 
 
 def recv_exact(conn, n, buf):
@@ -125,12 +163,18 @@ def serve(conn):
             if op != 1:
                 continue
             msg = json.loads(payload)
-            if "id" not in msg:
+            # Notifications, and the window's answers to our requests.
+            if "id" not in msg or "method" not in msg:
                 continue
             with open(LOG, "a", encoding="utf-8") as f:
                 f.write(msg["method"] + "\n")
             try:
-                send(conn, {"id": msg["id"], "result": answer(msg["method"], msg.get("params") or {})})
+                params = msg.get("params") or {}
+                send(conn, {"id": msg["id"], "result": answer(msg["method"], params)})
+                # A chat that opens a thread with a pending request gets it.
+                pending = data()["threads"].get(params.get("threadId", ""), {}).get("request")
+                if msg["method"] == "thread/resume" and pending:
+                    send(conn, pending)
             except KeyError as error:
                 send(conn, {"id": msg["id"], "error": {"code": -32600, "message": error.args[0]}})
     except (EOFError, OSError):

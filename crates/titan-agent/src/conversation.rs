@@ -11,7 +11,7 @@
 use titan_agent_core::monitor::TaskId;
 use titan_agent_core::project::project_name;
 use titan_agent_core::protocol::ProjectInfo;
-use titan_agent_core::session::Session;
+use titan_agent_core::session::{AgentCli, Session};
 use titan_agent_core::team::TeamRun;
 use titan_agent_core::time::ago;
 
@@ -22,13 +22,33 @@ pub enum SessionBody {
     Monitor {
         task: TaskId,
     },
+    /// The chat of the session (0.8.0).
+    Chat,
+}
+
+/// What a session shows when it is opened: the chat for Codex, the
+/// terminal for Claude Code (its chat comes later).
+pub fn default_body(agent: AgentCli) -> SessionBody {
+    match agent {
+        AgentCli::Codex => SessionBody::Chat,
+        AgentCli::ClaudeCode => SessionBody::Terminal,
+    }
+}
+
+/// `[t]`: from the chat to the terminal and back to the session's
+/// [`default_body`]; from the monitor, to the terminal.
+pub fn toggle_terminal(body: &SessionBody, agent: AgentCli) -> SessionBody {
+    match body {
+        SessionBody::Terminal => default_body(agent),
+        SessionBody::Chat | SessionBody::Monitor { .. } => SessionBody::Terminal,
+    }
 }
 
 /// `[m]`: the newest task's monitor, or back to the terminal. A session that
 /// directs nothing has no monitor.
 pub fn toggle_monitor(body: &SessionBody, tasks: &[TaskId]) -> SessionBody {
     match (body, tasks.first()) {
-        (SessionBody::Terminal, Some(newest)) => SessionBody::Monitor {
+        (SessionBody::Terminal | SessionBody::Chat, Some(newest)) => SessionBody::Monitor {
             task: newest.clone(),
         },
         _ => SessionBody::Terminal,

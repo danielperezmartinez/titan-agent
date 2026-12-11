@@ -347,8 +347,14 @@ impl TeamRun {
             }
             let at = event.ts_ms;
             match &event.kind {
-                // The monitor shows the user's turns from the 0.8.0 chat on (PR 2).
-                EventKind::TaskCreated { .. } | EventKind::UserTurn { .. } => {}
+                EventKind::TaskCreated { .. } => {}
+                // The user talked to a role (chat or Codex's terminal).
+                EventKind::UserTurn { role, text, .. } => run.feed.push(FeedItem {
+                    at_ms: at,
+                    from: Some(USER.to_string()),
+                    to: Some(role.clone()),
+                    text: text.clone(),
+                }),
                 EventKind::BriefSent { from, to, text, .. } => {
                     let from = from.clone().unwrap_or_else(|| USER.to_string());
                     run.feed.push(FeedItem {

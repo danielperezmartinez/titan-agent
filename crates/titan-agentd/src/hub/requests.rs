@@ -34,6 +34,20 @@ pub fn describe(request: &Request) -> Option<String> {
         Request::UpdateDismiss => "update_dismiss".into(),
         Request::ProjectAdd { path } => format!("project_add {path}"),
         Request::ProjectRemove { root } => format!("project_remove {root}"),
+        // Never the text the user writes nor its answers.
+        Request::ChatOpen { session } => format!("chat_open {session}"),
+        Request::ChatClose { session } => format!("chat_close {session}"),
+        Request::ChatSend { session, .. } => format!("chat_send {session}"),
+        Request::ChatUnqueue { session, .. } => format!("chat_unqueue {session}"),
+        Request::ChatInterrupt { session } => format!("chat_interrupt {session}"),
+        Request::ChatAnswer {
+            session, request, ..
+        } => format!("chat_answer {session} {request}"),
+        Request::ChatMenu { session } => format!("chat_menu {session}"),
+        Request::ChatCommand {
+            session, command, ..
+        } => format!("chat_command {session} {command}"),
+        Request::ChatFiles { session, .. } => format!("chat_files {session}"),
     })
 }
 

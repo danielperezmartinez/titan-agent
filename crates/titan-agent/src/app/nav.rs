@@ -341,10 +341,14 @@ impl MainView {
                 missing,
                 ..
             } => {
+                // A role's thread opened from the monitor (not in the tree)
+                // keeps its project marked.
                 let selected = self.selection == Selection::Project(root.clone())
-                    || (matches!(self.selection, Selection::Thread(_))
-                        && self.thread.as_ref().and_then(|t| t.r.root.as_deref())
-                            == Some(root.as_str()));
+                    || matches!(&self.selection, Selection::Session(key)
+                    if self.session(key).is_none()
+                        && self.role_session.as_ref().is_some_and(|s| {
+                            s.key == *key && s.project_root == root
+                        }));
                 let live = self
                     .sessions
                     .iter()

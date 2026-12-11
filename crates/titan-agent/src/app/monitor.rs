@@ -19,8 +19,8 @@ use titan_agent_core::team::USER;
 
 use crate::theme::{self, color, hairline, hsla};
 
+use super::chat_view::ThreadRef;
 use super::menu::{MenuItem, menu_list};
-use super::thread_view::ThreadRef;
 use super::widgets::placeholder;
 use super::{MainView, ProjectBody, Selection};
 
@@ -248,7 +248,7 @@ impl MainView {
                     Selection::Session(key) => self.session(key).map(|s| s.project_root.clone()),
                     _ => None,
                 };
-                self.open_thread(r, cx)
+                self.open_role_chat(r, Some(window), cx)
             }
             Target::Session(key) => self.select_session(key, Some(window), cx),
         }
