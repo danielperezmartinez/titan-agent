@@ -36,7 +36,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       sha: ${{ steps.version.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - id: version
         name: Versión 0.x.y, sin etiqueta y con el CI en verde
         env:
@@ -82,7 +82,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.preparar.outputs.sha }}
       - name: Librerías del sistema para GPUI
@@ -99,7 +99,7 @@ jobs:
         run: |
           tarball=$(sh packaging/package.sh "$VERSION" linux-x86_64 target/release dist)
           sh scripts/probar-instalacion.sh "$tarball"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: linux
           path: dist/*.tar.gz
@@ -112,7 +112,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.preparar.outputs.sha }}
       - name: Compilar en release
@@ -129,7 +129,7 @@ jobs:
           }
           Copy-Item packaging/LEEME.txt "dist/$name/"
           Compress-Archive -Path "dist/$name" -DestinationPath "dist/$name.zip"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: windows
           path: dist/*.zip
@@ -145,10 +145,10 @@ jobs:
       id-token: write
       attestations: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           ref: ${{ needs.preparar.outputs.sha }}
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
@@ -183,7 +183,7 @@ jobs:
           # Nothing is uploaded unless the signature verifies with the repo's public key.
           minisign -V -p packaging/minisign.pub -m dist/titan-agent-update.json
           (cd dist && sha256sum *.tar.gz *.zip titan-agent-update.json > SHA256SUMS)
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with:
           subject-path: |
             dist/*.tar.gz
