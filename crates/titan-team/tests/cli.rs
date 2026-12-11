@@ -3,7 +3,8 @@
 //! recorded even when its commit fails, a thread open elsewhere, the
 //! director's session, `init`/`doc`, the gate inside the turn, the
 //! team's shared build folder and how `bin/team` picks a bare
-//! `TITAN_TEAM_BIN`. Fake Codex, temporary repo.
+//! `TITAN_TEAM_BIN` and checks `team.toml` with the tool it pins. Fake
+//! Codex, temporary repo.
 #![cfg(unix)]
 
 use std::fs;
@@ -405,5 +406,105 @@ fn bin_team_runs_a_bare_titan_team_bin_from_here_not_from_path() {
         .unwrap();
     assert_eq!(out.status.code(), Some(0), "{out:?}");
     assert_eq!(String::from_utf8_lossy(&out.stdout), "here roles --json\n");
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn bin_team_pin_checks_team_toml_with_the_pinned_tool() {
+    let dir = std::env::temp_dir().join(format!(
+        "titan-team-pin-{}-{}",
+        std::process::id(),
+        NEXT.fetch_add(1, Ordering::Relaxed)
+    ));
+    let root = dir.join("repo");
+    let tools = dir.join("tools");
+    let elsewhere = dir.join("elsewhere");
+    for folder in [&root, &tools, &elsewhere] {
+        fs::create_dir_all(folder.join("bin")).unwrap();
+    }
+    let script = root.join("bin/team");
+    fs::copy(
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bin/team"),
+        &script,
+    )
+    .unwrap();
+    fs::create_dir_all(root.join(".agents")).unwrap();
+    fs::write(root.join(".agents/team.toml"), TEAM).unwrap();
+    let git = |args: &[&str]| {
+        let ok = Command::new("git")
+            .current_dir(&root)
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(args)
+            .status()
+            .unwrap()
+            .success();
+        assert!(ok, "git {args:?}");
+    };
+    git(&["init", "-q", "-b", "main"]);
+    git(&["add", "-A"]);
+    git(&["commit", "-q", "-m", "start"]);
+    // The fake build leaves a titan-team that logs where and how it runs.
+    let tool = tools.join("fake-titan-team");
+    let executable = |path: &PathBuf, body: &str| {
+        fs::write(path, body).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    executable(
+        &tool,
+        "#!/bin/sh\ncase \"$1\" in --version) echo titan-team 0.0.1; exit 0;; esac\n\
+         echo \"$PWD|$*\" >> \"$TOOL_LOG\"\nexit \"$CHECK_EXIT\"\n",
+    );
+    executable(
+        &tools.join("bin/cargo"),
+        "#!/bin/sh\nmkdir -p \"$CARGO_TARGET_DIR/release\"\n\
+         cp \"$FAKE_TOOL\" \"$CARGO_TARGET_DIR/release/titan-team\"\n",
+    );
+    let log = dir.join("tool.log");
+    let pin = |check_exit: &str| {
+        let _ = fs::remove_file(&log);
+        Command::new("sh")
+            .arg(&script)
+            .arg("pin")
+            .current_dir(&elsewhere)
+            .env_remove("TITAN_TEAM_BIN")
+            .env("FAKE_TOOL", &tool)
+            .env("TOOL_LOG", &log)
+            .env("CHECK_EXIT", check_exit)
+            .env("TMPDIR", &dir)
+            .env(
+                "PATH",
+                format!(
+                    "{}:{}",
+                    tools.join("bin").display(),
+                    std::env::var("PATH").unwrap()
+                ),
+            )
+            .output()
+            .unwrap()
+    };
+    let checked_in_root = |log: &PathBuf| {
+        let text = fs::read_to_string(log).unwrap();
+        let (cwd, args) = text.trim_end().split_once('|').unwrap();
+        assert_eq!(args, "check");
+        assert_eq!(
+            fs::canonicalize(cwd).unwrap(),
+            fs::canonicalize(&root).unwrap()
+        );
+    };
+
+    let out = pin("0");
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert!(String::from_utf8_lossy(&out.stdout).contains("titan-team fijado en main"));
+    checked_in_root(&log);
+
+    // A pinned tool that refuses team.toml says so and exits 1; the pin stays.
+    let out = pin("2");
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    assert!(
+        String::from_utf8_lossy(&out.stderr).contains("no acepta .agents/team.toml"),
+        "{out:?}"
+    );
+    checked_in_root(&log);
+    assert!(root.join(".agents/team-bin/titan-team").is_file());
     fs::remove_dir_all(&dir).unwrap();
 }

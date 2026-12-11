@@ -13,6 +13,8 @@
 #   bin/team pin [REV]   build titan-team from REV and pin it (default
 #                        origin/main, or main when there is no origin/main:
 #                        a stale local main pinned an old tool in the 0.6.1)
+#                        and run its check on .agents/team.toml: a pinned
+#                        tool older than team.toml refuses its new keys
 #   bin/team unpin       go back to building from this checkout
 set -eu
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
@@ -47,6 +49,10 @@ pin() {
     version="titan-team $(awk '/^\[workspace\.package\]/ { s = 1; next } /^\[/ { s = 0 }
       s && /^[[:space:]]*version[[:space:]]*=/ { gsub(/^[^"]*"|".*$/, ""); print; exit }' "$src/Cargo.toml")"
   echo "titan-team fijado en $rev ($short): $version"
+  # The pinned tool must understand this checkout's team.toml, or every
+  # later command fails on keys it does not know (exit 1, the pin stays).
+  (cd "$root" && "$pinned/titan-team" check) ||
+    die "el titan-team fijado no acepta .agents/team.toml (arriba, el motivo): fija otra revisión, ajusta team.toml o bin/team unpin" 1
 }
 
 case "${1:-}" in

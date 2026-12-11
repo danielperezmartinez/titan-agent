@@ -137,3 +137,26 @@ fn resolve_drops_dot_components() {
         PathBuf::from("/abs/x")
     );
 }
+
+/// The `build` check required after Sol's turn runs what the CI's clippy
+/// job runs, so a test that only compiles but trips a lint fails the turn.
+#[test]
+fn this_repos_build_check_is_the_ci_clippy() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.agents/team.toml");
+    let team = load(&path).unwrap_or_else(|errors| panic!("{errors:?}"));
+    let build = team.project.check_cmd("build").unwrap();
+    for part in [
+        "cargo clippy",
+        "--workspace",
+        "--all-targets",
+        "-D warnings",
+    ] {
+        assert!(build.contains(part), "build_cmd = {build:?} lacks {part:?}");
+    }
+    let writer = team
+        .roles
+        .iter()
+        .find(|r| r.name == "disenador_tests")
+        .unwrap();
+    assert!(writer.checks_required.iter().any(|c| c == "build"));
+}
