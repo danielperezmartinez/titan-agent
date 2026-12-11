@@ -419,7 +419,9 @@ ventana.
   implementa, Sol escribe los tests de aceptación y revisa, Luna solo para
   ediciones repetitivas). Ver
   [[Decisiones/ADR-0005 Herramienta del equipo en Rust dentro de titan-agent]];
-  la configuración vigente es la de [[Tareas/Equipo v7]].
+  la configuración vigente es la de [[Tareas/Equipo v7]]. **En pausa desde el
+  2026-12-11** ([[Tareas/Cerrar la línea del equipo antes de la pausa]]); lo
+  que queda por corregir está en [[Tareas/Carencias pendientes del equipo]].
 - **Remoto**: más adelante, desde Android a través de titan-ssh.
 
 Plan de construcción por fases:

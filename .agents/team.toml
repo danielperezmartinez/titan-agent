@@ -22,8 +22,10 @@ test_cmd = "cargo test --workspace"
 fmt_cmd = "cargo fmt --all"
 gate_cmd = "cargo fmt --all --check && cargo clippy --workspace --all-targets --quiet -- -D warnings && cargo test --workspace --quiet"
 # Desde el equipo v7: compila todo, tests incluidos, sin ejecutarlos (comprobación
-# "build"). Los tests de Sol fallan sin implementación, pero deben compilar.
-build_cmd = "cargo test --workspace --no-run --quiet"
+# "build"). Los tests de Sol fallan sin implementación, pero deben compilar. Desde
+# la 0.8.1 es el clippy del CI: lo que deja Sol también pasa sus lints (y el
+# esqueleto del director, que debe pasarlo antes de lanzar a Sol).
+build_cmd = "cargo clippy --workspace --all-targets --quiet -- -D warnings"
 test_timeout_s = 1800               # el primer build de GPUI en un worktree nuevo tarda
 # Carpeta de compilación del equipo (relativa a este checkout, que es el del
 # director): la comparten los checks, la compuerta y los roles que escriben de
