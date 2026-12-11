@@ -5,7 +5,7 @@ Resumen: 'Implementar ADR-0011. Hay que montar el workflow «Publicar versión»
 Decisiones: '[[Decisiones/ADR-0011 Distribución en GitHub Releases con instalación por usuario y actualización firmada]] y [[Decisiones visuales/Aviso de actualización en la cabecera]]. Versión 0.6.0 (minor), acordada con el usuario el 2026-11-17. Clave generada con minisign del paquete de Arch, que instala el usuario. Al instalar se retira la entrada «titan-agent (main)» del menú.'
 Bloqueada: []
 Fecha de creación: 2026-11-17T10:00:00+01:00
-Última modificación: 2026-11-18T01:00:00+01:00
+Última modificación: 2026-12-11T10:00:00+01:00
 ---
 
 # Versión 0.6.0 - Instalador y actualización automática
@@ -497,8 +497,36 @@ Rama `feat/v0.6.0`, en local el 2026-11-17:
   (corte sin «…» en la confirmación, línea partida en Configuración) y 2
   detalles; corregidos. Ronda 2 (otro subagente nuevo): **cumplen los 5
   criterios**.
-- Pendiente: CI de la PR, la «Prueba a mano» del usuario, la clave y los
-  ajustes de GitHub, integrar, publicar y la primera instalación.
+- **Clave y GitHub** (2026-11-17, por el usuario): clave minisign con
+  contraseña (*key id* `9E6E48234B02DF9C`, comprobada firmando un fichero),
+  copia en su gestor de contraseñas y ninguna en disco; environment
+  `release` limitado a `main` con sus dos secretos; releases inmutables;
+  ruleset `etiquetas-version` sobre `v*`. Comprobado desde la sesión (solo
+  nombres y fechas de los secretos).
+- **PR #11** integrada por squash con autorización del usuario: commit
+  `8ea5809` en `main`, con `Cambios`, `Verificar` (incluida la prueba del
+  paquete), `Fugas` y `Windows` en verde en la PR y en `main`. GitHub
+  rechazó otra vez `--author-email` con el noreply («Invalid email
+  address») y se integró sin él.
+- **Release `v0.6.0`** publicada por «Publicar versión» con autorización del
+  usuario (ejecución `44167929994`: Preparar, Linux, Windows y Publicar en
+  verde). Verificada:
+  - publicada, inmutable, no pre-release, sobre `8ea5809`, con el tar.gz
+    (16,7 MB), el zip (7,5 MB), el manifiesto, su `.minisig` y
+    `SHA256SUMS`;
+  - `minisign -V` con `packaging/minisign.pub` verifica, con el comentario
+    `titan-agent-update format=1 version=0.6.0`; también con
+    `minisign-verify` (el crate de la app, sin firmas *legacy*);
+  - `SHA256SUMS` y los hashes y tamaños del manifiesto coinciden;
+  - `gh attestation verify` correcto para el tar.gz y el zip (firmados por
+    `release.yml@refs/heads/main`);
+  - las URL `releases/latest/download/…` que pide la app devuelven esos
+    mismos ficheros;
+  - `scripts/probar-instalacion.sh` sobre el tar.gz publicado: correcto.
+- Pendiente: la primera instalación en el PC del usuario (§9 de ADR-0011;
+  el usuario la aplazó) y su «Prueba a mano». No hace falta parar ningún
+  daemon: el de «main» y el de la fase 3 usan sockets propios y
+  `agentd.sock` estaba libre.
 
 ## Métricas
 
