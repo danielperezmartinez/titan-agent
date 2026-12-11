@@ -5,7 +5,7 @@ Resumen: 'Ronda de mantenimiento de diciembre de 2026: las 8 PR abiertas de Depe
 Decisiones: 'Una PR conjunta en vez de integrar las de Dependabot una a una (8 subidas de versión con un rebase cada una); se añaden `download-artifact` v8 (pareja de `upload-artifact` v7), `upload-pages-artifact` v5 y `deploy-pages` v5. Se conservan las ramas `feat/chat-sesion` y `feat/v0.7-proyectos` (fuente de las previas `Conversacion.dc.html` y `Proyectos.dc.html`, que no están en `main`) y las `experimento/*`.'
 Bloqueada: []
 Fecha de creación: 2026-12-11T10:00:00+01:00
-Última modificación: 2026-12-11T10:00:00+01:00
+Última modificación: 2026-12-11T11:15:00+01:00
 ---
 
 # Mantenimiento de dependencias, worktrees y ramas
@@ -58,8 +58,20 @@ de desarrollo sigue corriendo desde su build) y `v05-equipo-v4`.
 - En local, con las tres dependencias de Cargo: `cargo test`, `cargo clippy
   --all-targets -D warnings` y `cargo fmt --check` de `titan-agent-core`,
   `titan-agentd` y `titan-team` en verde.
-- PR: pendiente.
+- PR #25 integrada por squash con autorización del usuario: commit
+  `f13cc74` en `main`, versión 0.8.2 (la #26 se había quedado la 0.8.1).
+  `Cambios`, `Verificar`, `Fugas` y `Windows` en verde en la PR y `CI` en
+  verde en `main`. GitHub volvió a rechazar `--author-email` con el noreply.
+- Cerradas las PR de Dependabot #2, #3, #17, #18, #19, #20, #23 y #24.
+- **`Pages` falló** en `f13cc74` (ejecución `48757958060`):
+  `upload-pages-artifact@v5` subió el artefacto `github-pages`, pero
+  `deploy-pages@v5` no lo encontró («Fetching artifact metadata failed» /
+  «No artifacts named "github-pages"»). El sitio sigue sirviendo el
+  despliegue del 2026-11-16, con el mismo contenido. Sin reintentar, a la
+  espera del usuario: relanzar la ejecución o, si vuelve a fallar, volver a
+  las versiones anteriores de las acciones de Pages en una PR nueva.
 
 ## Resultado
 
-Pendiente.
+Dependencias actualizadas en 0.8.2 y limpieza hecha. Pendiente: el despliegue
+de `Pages` con las acciones nuevas.
