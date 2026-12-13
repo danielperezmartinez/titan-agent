@@ -1,11 +1,11 @@
 ---
 Nombre: Mantenimiento de dependencias, worktrees y ramas
-Estado: En curso
+Estado: Hecha
 Resumen: 'Ronda de mantenimiento de diciembre de 2026: las 8 PR abiertas de Dependabot reunidas en una sola PR con versión 0.8.2 (las de Dependabot fallaban en `Verificar` solo porque no suben la versión), y limpieza de los worktrees y ramas locales ya integrados.'
 Decisiones: 'Una PR conjunta en vez de integrar las de Dependabot una a una (8 subidas de versión con un rebase cada una); se añaden `download-artifact` v8 (pareja de `upload-artifact` v7), `upload-pages-artifact` v5 y `deploy-pages` v5. Se conservan las ramas `feat/chat-sesion` y `feat/v0.7-proyectos` (fuente de las previas `Conversacion.dc.html` y `Proyectos.dc.html`, que no están en `main`) y las `experimento/*`.'
 Bloqueada: []
 Fecha de creación: 2026-12-11T10:00:00+01:00
-Última modificación: 2026-12-11T11:15:00+01:00
+Última modificación: 2026-12-13T13:45:00+01:00
 ---
 
 # Mantenimiento de dependencias, worktrees y ramas
@@ -67,11 +67,13 @@ de desarrollo sigue corriendo desde su build) y `v05-equipo-v4`.
   `upload-pages-artifact@v5` subió el artefacto `github-pages`, pero
   `deploy-pages@v5` no lo encontró («Fetching artifact metadata failed» /
   «No artifacts named "github-pages"»). El sitio sigue sirviendo el
-  despliegue del 2026-11-16, con el mismo contenido. Sin reintentar, a la
-  espera del usuario: relanzar la ejecución o, si vuelve a fallar, volver a
-  las versiones anteriores de las acciones de Pages en una PR nueva.
+  despliegue del 2026-11-16, con el mismo contenido.
+- Relanzada con autorización del usuario el 2026-12-13: el segundo intento
+  de esa ejecución terminó en verde, con el despliegue `github-pages` sobre
+  `f13cc74` y la página respondiendo 200. El fallo fue pasajero; las acciones
+  v5 de Pages se quedan.
 
 ## Resultado
 
-Dependencias actualizadas en 0.8.2 y limpieza hecha. Pendiente: el despliegue
-de `Pages` con las acciones nuevas.
+Dependencias actualizadas en 0.8.2, `Pages` desplegado con las acciones nuevas
+y limpieza de worktrees y ramas hecha.
