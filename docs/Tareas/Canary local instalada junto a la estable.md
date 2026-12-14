@@ -46,7 +46,22 @@ En curso. Hecho hasta ahora en la rama `feat/canary-local`:
   `login_env::tests::capture_gives_up_on_a_shell_that_hangs`, falló una vez
   con «Text file busy» (carrera al ejecutar un fichero recién escrito con
   los tests en paralelo) y pasó al repetirlo tres veces.
-- Hooks de gitleaks en verde en el commit.
+- `scripts/probar-canary.sh` en verde, en local. Cubre sesiones seguidas, dos
+  en paralelo, un conflicto, `docs/`, una build rota, `empezar`,
+  `preparar-pr` y `sincronizar`.
+- Hooks de gitleaks en verde en cada commit.
+- Canary instalada de verdad en el PC del usuario. Primera publicación (#1,
+  compilación completa): unos 3 min. Segunda (#2, cambio en el daemon y en
+  scripts): unos 3 s. `~/.local/bin/titan-agent-canary` y
+  `titan-team-canary` creados, y la estable intacta. Socket en
+  `$XDG_RUNTIME_DIR/titan-agent-canary/`.
+- Daemon de la #1 arrancado con `current` en la #2 y sin ventana conectada:
+  se reinició solo en la #2. Daemon de la #2 con un cliente conectado, tras
+  `anterior`: `update_status` dio `ready` con `#1 · 311dbfd`, sin
+  reiniciarse. Al cerrarse el cliente, se reinició. El hook de Claude Code
+  apunta a `current/bin/titan-agentd`.
+- Falta: probar la ventana (marca de la cabecera y clic en «reiniciar») y
+  la PR de la 0.9.0.
 
 ## Resultado
 
