@@ -290,6 +290,23 @@ enlazan en vez de repetirla.
   (hoy: `fase-1-equipo-v1`, `fase-1-equipo-v2`, `fase-1-opus`, `fase-2-opus`,
   `fase-2-equipo-v3`, `fase-3-opus`, `fase-3-equipo-v4`). Son la fuente de esas
   páginas y no se borran.
+- **Canary local** (desde la 0.9.0): es una segunda app instalada en el PC
+  del usuario para probar cambios sin PR. Su diseño está en
+  [[Decisiones/ADR-0015 Canary local instalada junto a la estable|ADR-0015]].
+  Si el usuario pide trabajar «en la canary», la sesión hace esto:
+  1. En su propia rama y worktree, ejecuta `scripts/canary.sh empezar` para
+     partir de lo que ya tiene la canary.
+  2. Hace commits locales, sin push, y pasa fmt, clippy y los tests.
+  3. Publica con `scripts/canary.sh publicar`, y avisa al usuario de que la
+     canary ofrecerá «reiniciar».
+
+  La rama `canary` es local: nunca se sube ni abre PR. Sus commits no tocan
+  `docs/`, porque la bóveda sigue yendo a main. Varias sesiones pueden
+  publicar en paralelo: un cerrojo las pone en cola y los conflictos los
+  resuelve cada sesión en su rama. Cuando el usuario lo decida, se lleva a la
+  estable con `scripts/canary.sh preparar-pr <rama>`, y esa rama sigue el
+  flujo normal de PR y versión. Tras integrar, se ejecuta
+  `scripts/canary.sh sincronizar`.
 - Configuración: job `Cambios` en el CI (un cambio de solo bóveda omite
   `Verificar`); guarda en `.githooks/pre-push`. En GitHub: protección de `main`
   con los checks estrictos, `enforce_admins=false`, historial lineal e
