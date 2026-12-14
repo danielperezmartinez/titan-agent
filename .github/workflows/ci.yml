@@ -91,6 +91,10 @@ jobs:
           version=$(sh scripts/version-publicable.sh)
           tarball=$(sh packaging/package.sh "$version" linux-x86_64 target/debug "$RUNNER_TEMP/dist")
           sh scripts/probar-instalacion.sh "$tarball"
+      # The git flow of the local canary (ADR-0015), with a fake cargo.
+      - name: Flujo de la canary local
+        if: hashFiles('Cargo.toml') != ''
+        run: sh scripts/probar-canary.sh
       - name: Sin proyecto Rust todavía
         if: hashFiles('Cargo.toml') == ''
         run: echo "Aún no hay Cargo.toml; nada que compilar."
