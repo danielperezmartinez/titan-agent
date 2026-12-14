@@ -158,7 +158,9 @@ fn socket_path() -> std::path::PathBuf {
 }
 
 /// Starts `titan-agentd` (next to this executable, or from `PATH`) in its own
-/// process group so it outlives the window.
+/// process group so it outlives the window. The window is usually opened from
+/// the desktop menu, so the daemon is asked to adopt the user's login shell
+/// environment for everything it launches (`TITAN_AGENTD_LOGIN_ENV`).
 #[cfg(unix)]
 fn start_daemon() {
     use std::os::unix::process::CommandExt;
@@ -176,6 +178,7 @@ fn start_daemon() {
         .map(Stdio::from)
         .unwrap_or_else(|_| Stdio::null());
     let spawned = Command::new(program)
+        .env("TITAN_AGENTD_LOGIN_ENV", "1")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(stderr)

@@ -7,6 +7,7 @@ mod claude;
 mod codex;
 mod hook;
 mod hub;
+mod login_env;
 mod projects;
 mod teams;
 mod update;
@@ -56,7 +57,8 @@ fn main() {
                     "titan-agentd {}\n\nUso: titan-agentd [--socket <ruta>] [--print-socket] [--print-hook-settings] [--version]\n\
                      \x20      titan-agentd hook [--socket <ruta>]  (hooks de Claude Code)\n\n\
                      Variables: TITAN_AGENTD_SOCKET (ruta del socket), TITAN_AGENTD_POLL_MS\n\
-                     (intervalo de sondeo), TITAN_AGENTD_CLAUDE y TITAN_AGENTD_CODEX (ejecutables).",
+                     (intervalo de sondeo), TITAN_AGENTD_CLAUDE y TITAN_AGENTD_CODEX (ejecutables),\n\
+                     TITAN_AGENTD_LOGIN_ENV=1 (adoptar el entorno de la shell de login al arrancar).",
                     env!("CARGO_PKG_VERSION")
                 );
                 return;
@@ -71,6 +73,10 @@ fn main() {
     let socket = resolve_socket(explicit_socket.as_deref());
     if hook_mode {
         std::process::exit(hook::run(&socket));
+    }
+    // Before anything else runs: on success this process is replaced.
+    if let Some(error) = login_env::adopt() {
+        eprintln!("titan-agentd: sin el entorno de la shell de login: {error}");
     }
     let config = Config {
         claude: std::env::var("TITAN_AGENTD_CLAUDE").unwrap_or_else(|_| "claude".into()),
