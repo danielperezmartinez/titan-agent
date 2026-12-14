@@ -10,9 +10,11 @@
 //! a build tree never checks nor applies anything. The pure decisions live
 //! in `titan_agent_core::update`; downloading is in `update/fetch.rs`,
 //! preparing a version in `update/prepare.rs` and applying in
-//! `update/apply.rs`.
+//! `update/apply.rs`. The local canary (ADR-0015) has no GitHub check: it
+//! watches its own `current` instead, in `update/canary.rs`.
 
 mod apply;
+mod canary;
 mod fetch;
 mod prepare;
 
@@ -21,6 +23,7 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use titan_agent_core::channel::CHANNEL;
 use titan_agent_core::protocol::{UpdateState, UpdateStatus};
 use titan_agent_core::update::{
     LINUX_TARGET, Pending, RELEASES_URL, UpdateError, Version, accepted_keys, config_dir,
@@ -28,6 +31,7 @@ use titan_agent_core::update::{
 };
 
 use crate::hub::{Hub, now_ms};
+use canary::{CanaryInstall, canary_install};
 
 /// The first check, after the daemon starts.
 const FIRST_CHECK: Duration = Duration::from_secs(30);
@@ -43,6 +47,8 @@ pub struct Install {
 
 pub struct Updater {
     install: Option<Install>,
+    /// The canary's install: then `install` is none and nothing is fetched.
+    canary: Option<CanaryInstall>,
     config_dir: Option<PathBuf>,
     base_url: String,
     keys: Vec<String>,
@@ -58,32 +64,43 @@ struct Inner {
     prepared: Option<Version>,
     /// `blocking` of the last status sent, to send it again when it changes.
     published_blocking: Vec<String>,
+    /// Canary: the build of `current` when it is not the running one.
+    canary_target: Option<u64>,
 }
 
 impl Updater {
     /// An updater that never does anything (tests of the hub).
     #[cfg(test)]
     pub fn inactive() -> Updater {
-        Updater::new(None, None)
+        Updater::new(None, None, None)
     }
 
     /// The updater of this process, from its executable and environment.
     pub fn from_env() -> Updater {
         let exe = std::env::current_exe().ok();
+        let enabled = std::env::var_os("TITAN_AGENT_NO_UPDATE").is_none();
         let install = exe
             .as_deref()
+            .filter(|_| enabled && !CHANNEL.is_canary())
             .and_then(install_root)
-            .filter(|_| std::env::var_os("TITAN_AGENT_NO_UPDATE").is_none())
             .map(|(root, running)| Install { root, running });
+        let canary = exe
+            .as_deref()
+            .filter(|_| enabled && CHANNEL.is_canary())
+            .and_then(canary_install);
         let config = config_dir(
             std::env::var("TITAN_AGENT_CONFIG_DIR").ok().as_deref(),
             std::env::var("XDG_CONFIG_HOME").ok().as_deref(),
             std::env::var("HOME").ok().as_deref(),
         );
-        Updater::new(install, config)
+        Updater::new(install, canary, config)
     }
 
-    fn new(install: Option<Install>, config_dir: Option<PathBuf>) -> Updater {
+    fn new(
+        install: Option<Install>,
+        canary: Option<CanaryInstall>,
+        config_dir: Option<PathBuf>,
+    ) -> Updater {
         let mut base_url = RELEASES_URL.to_string();
         let mut keys: Vec<String> = accepted_keys().into_iter().map(String::from).collect();
         let mut first_check = FIRST_CHECK;
@@ -106,8 +123,11 @@ impl Updater {
         }
         let auto = config_dir.as_deref().map(read_auto).unwrap_or(true);
         let status = UpdateStatus {
-            active: install.is_some(),
-            installed: env!("CARGO_PKG_VERSION").to_string(),
+            active: install.is_some() || canary.is_some(),
+            installed: match &canary {
+                Some(canary) => canary.label(canary.running),
+                None => env!("CARGO_PKG_VERSION").to_string(),
+            },
             auto,
             rolled_back: install
                 .as_ref()
@@ -116,6 +136,7 @@ impl Updater {
         };
         Updater {
             install,
+            canary,
             config_dir,
             base_url,
             keys,
@@ -129,7 +150,7 @@ impl Updater {
     }
 
     pub fn is_active(&self) -> bool {
-        self.install.is_some()
+        self.install.is_some() || self.canary.is_some()
     }
 
     fn lock(&self) -> MutexGuard<'_, Inner> {
@@ -139,11 +160,14 @@ impl Updater {
     /// The status as the clients see it.
     pub fn status(&self, hub: &Hub) -> UpdateStatus {
         let mut status = self.lock().status.clone();
-        status.current = self
-            .install
-            .as_ref()
-            .and_then(|i| current_version(&i.root))
-            .map(|v| v.to_string());
+        // The canary's watcher keeps its own `current` up to date.
+        if self.canary.is_none() {
+            status.current = self
+                .install
+                .as_ref()
+                .and_then(|i| current_version(&i.root))
+                .map(|v| v.to_string());
+        }
         let ready = matches!(status.state, UpdateState::Ready | UpdateState::Waiting);
         status.blocking = if ready || self.restart_target().is_some() {
             hub.windows_and_blockers().1
@@ -209,6 +233,9 @@ impl Updater {
     /// The thread of the updater: prunes old versions, then checks at the
     /// first check and every 6 h (when automatic) or when asked.
     pub fn run(hub: Arc<Hub>) {
+        if let Some(canary) = hub.updater.canary.clone() {
+            return Updater::canary_run(hub, canary);
+        }
         let Some(install) = hub.updater.install.clone() else {
             return;
         };
@@ -326,6 +353,9 @@ impl Updater {
     /// Sessions or windows changed: apply alone if a version is ready and
     /// it is safe, or say what it waits for.
     pub fn changed(&self, hub: &Arc<Hub>) {
+        if self.canary.is_some() {
+            return self.canary_changed(hub);
+        }
         let Some(to) = self.lock().prepared else {
             return;
         };
@@ -354,6 +384,9 @@ impl Updater {
     pub fn apply_now(&self, hub: &Arc<Hub>, force: bool) -> Result<(), (&'static str, String)> {
         if !self.is_active() {
             return Err(inactive());
+        }
+        if self.canary.is_some() {
+            return self.canary_apply_now(hub, force);
         }
         let prepared = self.lock().prepared;
         let (to, new_version) = match (prepared, self.restart_target()) {

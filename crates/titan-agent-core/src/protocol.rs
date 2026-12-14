@@ -535,7 +535,9 @@ pub fn socket_name(debug: bool) -> &'static str {
     }
 }
 
-/// [`socket_path`] with the socket file `name`.
+/// [`socket_path`] with the socket file `name`. The folder is the channel's
+/// (`titan-agent` or `titan-agent-canary`, ADR-0015), so the canary runs its
+/// own daemon next to the stable one.
 pub fn socket_path_named(
     explicit: Option<&str>,
     runtime_dir: Option<&str>,
@@ -546,10 +548,11 @@ pub fn socket_path_named(
     if let Some(path) = explicit.filter(|path| !path.is_empty()) {
         return path.to_string();
     }
+    let folder = crate::channel::CHANNEL.dir();
     match runtime_dir.filter(|dir| !dir.is_empty()) {
-        Some(dir) => format!("{}/titan-agent/{name}", dir.trim_end_matches('/')),
+        Some(dir) => format!("{}/{folder}/{name}", dir.trim_end_matches('/')),
         None => format!(
-            "{}/titan-agent-{}/{name}",
+            "{}/{folder}-{}/{name}",
             temp_dir.trim_end_matches('/'),
             if user.is_empty() { "user" } else { user }
         ),

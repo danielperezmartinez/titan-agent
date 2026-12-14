@@ -13,12 +13,13 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 mod archive;
+pub mod canary;
 mod install;
 
 pub use archive::{EntryKind, bundle_root, check_bundle, check_entry};
 pub use install::{
-    APP_ID, INSTALL_DIR, LaunchStep, Pending, RolledBack, apply_blockers, config_dir, data_home,
-    install_root, launch_step, safe_to_apply, versions_to_remove,
+    APP_ID, INSTALL_DIR, LaunchStep, Pending, RolledBack, apply_blockers, config_dir,
+    config_dir_of, data_home, install_root, launch_step, safe_to_apply, versions_to_remove,
 };
 
 /// Format of the manifest this app understands.

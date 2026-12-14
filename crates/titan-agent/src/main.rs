@@ -88,7 +88,7 @@ fn main() {
                 WindowOptions {
                     window_bounds: Some(WindowBounds::Windowed(bounds)),
                     titlebar: Some(TitlebarOptions {
-                        title: Some("titan-agent".into()),
+                        title: Some(titan_agent_core::channel::CHANNEL.display_name().into()),
                         ..Default::default()
                     }),
                     // The id of the menu entry, so Plasma ties the window to it.
