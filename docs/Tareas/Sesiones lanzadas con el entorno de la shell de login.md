@@ -1,11 +1,11 @@
 ---
 Nombre: Sesiones lanzadas con el entorno de la shell de login
-Estado: En curso
+Estado: Hecha
 Resumen: 'Las sesiones de Claude Code lanzadas desde titan-agent mostraban varias veces «SessionStart: startup hook failed»: la app se abre desde el menú del escritorio, el daemon hereda ese entorno sin pasar por la shell del usuario y los hooks de los plugins no encuentran `node` (instalado con mise). Al arrancar, el daemon lee una vez el entorno de la shell de login y se relanza con él, como hace VS Code. Versión 0.8.5 (patch).'
 Decisiones: 'El usuario pidió el arreglo en la app y no en el entorno del escritorio (2026-12-14), tras el diagnóstico de la sesión «En las sesiones que inicio con claude de…». Se adopta el entorno relanzando el daemon (`exec`) y no con `set_var`, porque el workspace deniega `unsafe_code`; así lo heredan todos los procesos que lanza. Solo lo pide la interfaz (`TITAN_AGENTD_LOGIN_ENV=1`), de modo que un daemon lanzado a mano o por los tests no cambia de entorno.'
 Bloqueada: []
 Fecha de creación: 2026-12-14T19:50:00+01:00
-Última modificación: 2026-12-14T21:45:00+01:00
+Última modificación: 2026-12-14T22:00:00+01:00
 ---
 
 # Sesiones lanzadas con el entorno de la shell de login
@@ -72,8 +72,14 @@ lanzamiento del daemon en `crates/titan-agent/src/client.rs`.
     `release.yml@refs/heads/main`);
   - las URL `releases/latest/download/…` devuelven esos mismos ficheros;
   - `scripts/probar-instalacion.sh` sobre el tar.gz publicado: correcto.
-- Pendiente: la prueba del usuario en la app actualizada. Una sesión de
-  Claude Code lanzada desde la app abierta desde el menú no debe mostrar
-  «SessionStart: startup hook failed».
+- Prueba del usuario (2026-12-14) con la app actualizada a la 0.8.5 y abierta
+  desde el menú: las sesiones de Claude Code lanzadas desde la app ya no
+  muestran «SessionStart: startup hook failed».
 
 ## Resultado
+
+El daemon, cuando lo lanza la interfaz, adopta el entorno de la shell de login
+del usuario al arrancar y se relanza con él. Las sesiones, terminales y el chat
+que lanza encuentran las herramientas que prepara esa shell (mise y su
+`node`), y los hooks `SessionStart` de los plugins ya no fallan. Publicado en
+la v0.8.5.
