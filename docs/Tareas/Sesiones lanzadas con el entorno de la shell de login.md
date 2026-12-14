@@ -5,7 +5,7 @@ Resumen: 'Las sesiones de Claude Code lanzadas desde titan-agent mostraban varia
 Decisiones: 'El usuario pidió el arreglo en la app y no en el entorno del escritorio (2026-12-14), tras el diagnóstico de la sesión «En las sesiones que inicio con claude de…». Se adopta el entorno relanzando el daemon (`exec`) y no con `set_var`, porque el workspace deniega `unsafe_code`; así lo heredan todos los procesos que lanza. Solo lo pide la interfaz (`TITAN_AGENTD_LOGIN_ENV=1`), de modo que un daemon lanzado a mano o por los tests no cambia de entorno.'
 Bloqueada: []
 Fecha de creación: 2026-12-14T19:50:00+01:00
-Última modificación: 2026-12-14T19:50:00+01:00
+Última modificación: 2026-12-14T21:45:00+01:00
 ---
 
 # Sesiones lanzadas con el entorno de la shell de login
@@ -55,7 +55,25 @@ lanzamiento del daemon en `crates/titan-agent/src/client.rs`.
   variables.
 - A mano con fish real, con un daemon de debug en un socket temporal: el
   `PATH` del daemon relanzado incluye los shims de mise y el `node` de mise.
-- Pendiente: CI, integración de la PR, publicación de la versión y prueba en
-  la app instalada.
+- **PR #32** integrada por squash con autorización del usuario: commit
+  `344a061` en `main`. `Cambios`, `Verificar`, `Fugas` y `Windows` están en
+  verde en la PR, y el CI de `main` sobre ese commit también. GitHub rechazó
+  otra vez `--author-email` con el noreply y se integró sin él.
+- **Release `v0.8.5`** publicada por «Publicar versión» con autorización del
+  usuario (ejecución `49384657876`: Preparar, Linux, Windows y Publicar en
+  verde). Verificada:
+  - publicada, inmutable y no pre-release, sobre `344a061`, con el tar.gz
+    (17,5 MB), el zip (7,9 MB), el manifiesto, su `.minisig` y
+    `SHA256SUMS`;
+  - `minisign -V` con `packaging/minisign.pub` verifica, con el comentario
+    `titan-agent-update format=1 version=0.8.5`;
+  - `SHA256SUMS` y los hashes y tamaños del manifiesto coinciden;
+  - `gh attestation verify` es correcto para el tar.gz y el zip (firmados por
+    `release.yml@refs/heads/main`);
+  - las URL `releases/latest/download/…` devuelven esos mismos ficheros;
+  - `scripts/probar-instalacion.sh` sobre el tar.gz publicado: correcto.
+- Pendiente: la prueba del usuario en la app actualizada. Una sesión de
+  Claude Code lanzada desde la app abierta desde el menú no debe mostrar
+  «SessionStart: startup hook failed».
 
 ## Resultado
