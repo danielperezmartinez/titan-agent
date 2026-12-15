@@ -1,8 +1,13 @@
 //! Header bar: title, state counters, daemon status, notices and the
-//! update notice `[^]` (drawn by `update_notice.rs`).
+//! update notice `[^]` (drawn by `update_notice.rs`). The canary adds its
+//! mark after the title: `canary #13 · 1a2b3c4` (ADR-0015 §6).
+
+use std::sync::OnceLock;
 
 use gpui::{ClickEvent, Context, FontWeight, Role, div, prelude::*, px};
+use titan_agent_core::channel::CHANNEL;
 use titan_agent_core::session::StateCounts;
+use titan_agent_core::update::canary::{BUILD_INFO, BUILDS_DIR, BuildInfo, canary_root, label};
 
 use crate::theme::{self, color, hairline};
 
@@ -48,6 +53,12 @@ impl MainView {
                             .text_size(px(16.))
                             .child("titan-agent"),
                     )
+                    .children(canary_mark().map(|mark| {
+                        div()
+                            .text_color(color(theme::WARNING))
+                            .text_size(px(12.))
+                            .child(mark)
+                    }))
                     .child(
                         div()
                             .text_color(color(theme::MUTE))
@@ -104,4 +115,34 @@ impl MainView {
                     })),
             )
     }
+}
+
+/// `canary #13 · 1a2b3c4` for the build this window runs from, or
+/// `canary · build local` outside an install; none in the stable app. Read
+/// once: a window never changes build (a new one restarts it).
+fn canary_mark() -> Option<&'static str> {
+    static MARK: OnceLock<Option<String>> = OnceLock::new();
+    MARK.get_or_init(|| {
+        CHANNEL.is_canary().then(|| {
+            let build = std::env::current_exe()
+                .ok()
+                .as_deref()
+                .and_then(canary_root)
+                .map(|(root, build)| {
+                    let path = root
+                        .join(BUILDS_DIR)
+                        .join(build.to_string())
+                        .join(BUILD_INFO);
+                    let info: Option<BuildInfo> = std::fs::read(path)
+                        .ok()
+                        .and_then(|bytes| serde_json::from_slice(&bytes).ok());
+                    label(build, info.as_ref().map(|i| i.commit.as_str()))
+                });
+            match build {
+                Some(build) => format!("canary {build}"),
+                None => "canary · build local".into(),
+            }
+        })
+    })
+    .as_deref()
 }

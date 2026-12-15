@@ -5,19 +5,16 @@ use std::path::PathBuf;
 
 use titan_agent_core::launch::LaunchDefaults;
 
-/// `$XDG_CONFIG_HOME/titan-agent/defaults.json`, or `~/.config/…`.
-/// `TITAN_AGENT_CONFIG_DIR` overrides the folder (tests and screenshots).
+/// `defaults.json` in the settings folder of this channel:
+/// `$XDG_CONFIG_HOME/titan-agent/` (or `titan-agent-canary/`, ADR-0015), or
+/// `~/.config/…`. `TITAN_AGENT_CONFIG_DIR` overrides the folder (tests and
+/// screenshots).
 fn path() -> Option<PathBuf> {
-    let dir = std::env::var_os("TITAN_AGENT_CONFIG_DIR")
-        .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("XDG_CONFIG_HOME")
-                .filter(|dir| !dir.is_empty())
-                .map(|dir| PathBuf::from(dir).join("titan-agent"))
-        })
-        .or_else(|| {
-            std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config/titan-agent"))
-        })?;
+    let dir = titan_agent_core::update::config_dir(
+        std::env::var("TITAN_AGENT_CONFIG_DIR").ok().as_deref(),
+        std::env::var("XDG_CONFIG_HOME").ok().as_deref(),
+        std::env::var("HOME").ok().as_deref(),
+    )?;
     Some(dir.join("defaults.json"))
 }
 

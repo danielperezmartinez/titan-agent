@@ -9,7 +9,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.8.5"
+version = "0.9.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
@@ -40,3 +40,11 @@ gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "e8bc16ac
 
 [workspace.lints.rust]
 unsafe_code = "deny"
+
+# The local canary (docs/Decisiones/ADR-0015): release code, but compiled
+# incrementally and in more units, so that rebuilding it after a small change
+# takes as little as possible. scripts/canary.sh builds with it.
+[profile.canary]
+inherits = "release"
+incremental = true
+codegen-units = 256

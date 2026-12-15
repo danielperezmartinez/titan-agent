@@ -5,6 +5,7 @@ use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use titan_agent_core::channel::CHANNEL;
 use titan_agent_core::protocol::{PID_FILE, socket_name, socket_path_named};
 use titan_agent_core::update::{LaunchStep, Pending, RolledBack, launch_step};
 
@@ -12,6 +13,9 @@ use titan_agent_core::update::{LaunchStep, Pending, RolledBack, launch_step};
 /// pending version asks for. Only returns on error.
 pub fn launch(args: Vec<String>) -> Result<(), String> {
     let root = crate::install_dir()?;
+    if CHANNEL.is_canary() {
+        crate::canary::copy_stable_settings();
+    }
     let update = root.join("update");
     let pending_path = update.join("pending.json");
     let pending: Option<Pending> = std::fs::read(&pending_path)
@@ -25,7 +29,8 @@ pub fn launch(args: Vec<String>) -> Result<(), String> {
     let ui = root.join("current/bin/titan-agent");
     if !ui.is_file() {
         return Err(format!(
-            "titan-agent no está instalado ({} no existe); instálalo con install.sh",
+            "{} no está instalado ({} no existe); instálalo con install.sh",
+            CHANNEL.display_name(),
             ui.display()
         ));
     }
@@ -66,7 +71,7 @@ fn roll_back(root: &Path, from: &str, to: &str) -> Result<(), String> {
     // The only system notification of the app (the visual decision allows
     // it here: there is no window yet). Best effort.
     let _ = Command::new("notify-send")
-        .arg("titan-agent")
+        .arg(CHANNEL.display_name())
         .arg(format!(
             "La versión {to} no arrancó; se ha vuelto a la {from}."
         ))
@@ -77,9 +82,15 @@ fn roll_back(root: &Path, from: &str, to: &str) -> Result<(), String> {
 /// Points `root/current` at `versions/<version>`, replacing the link at
 /// once with a rename.
 pub fn point_current(root: &Path, version: &str) -> Result<(), String> {
+    point_current_at(root, Path::new("versions").join(version))
+}
+
+/// Points `root/current` at `target` (relative to `root`): `versions/<v>`
+/// in the stable app, `builds/<n>` in the canary.
+pub fn point_current_at(root: &Path, target: PathBuf) -> Result<(), String> {
     let temp = root.join(format!(".current-{}", std::process::id()));
     let _ = std::fs::remove_file(&temp);
-    std::os::unix::fs::symlink(Path::new("versions").join(version), &temp)
+    std::os::unix::fs::symlink(target, &temp)
         .and_then(|()| std::fs::rename(&temp, root.join("current")))
         .map_err(|error| format!("no se pudo cambiar current: {error}"))
 }

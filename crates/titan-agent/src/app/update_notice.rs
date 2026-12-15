@@ -5,6 +5,9 @@
 //! «actualizar» it reopens through the launcher, and it confirms a new
 //! version by deleting `update/pending.json` once it has run 10 s against a
 //! daemon of its own version.
+//!
+//! In the local canary (ADR-0015 §5) the same notice says that a new build
+//! is installed (`[^] #13 · 1a2b3c4 · reiniciar`) and restarts into it.
 
 use std::path::PathBuf;
 use std::time::Duration;
@@ -13,6 +16,7 @@ use gpui::{
     ClickEvent, Context, Div, FontWeight, HighlightStyle, Role, SharedString, StyledText, div,
     prelude::*, px,
 };
+use titan_agent_core::channel::CHANNEL;
 use titan_agent_core::protocol::{Request, UpdateState, UpdateStatus};
 use titan_agent_core::update::install_root;
 
@@ -26,6 +30,25 @@ const NARROW_W: f32 = 1100.;
 pub(super) const LABEL_W: f32 = 184.;
 /// A new version is confirmed after this long against its own daemon.
 const CONFIRM_AFTER: Duration = Duration::from_secs(10);
+
+/// The click that applies: «actualizar», or «reiniciar» in the canary.
+fn apply_word() -> &'static str {
+    if CHANNEL.is_canary() {
+        "reiniciar"
+    } else {
+        "actualizar"
+    }
+}
+
+/// A version as the notice names it: `v0.6.1`, or the canary's build
+/// label (`#13 · 1a2b3c4`) as it is.
+fn shown_version(version: &str) -> String {
+    if CHANNEL.is_canary() {
+        version.to_string()
+    } else {
+        format!("v{version}")
+    }
+}
 
 /// What the view knows about updates.
 #[derive(Default)]
@@ -262,7 +285,7 @@ impl MainView {
                 .text_color(color(theme::MUTE))
                 .cursor_pointer()
                 .hover(|d| d.underline())
-                .child(format!("v{version}"))
+                .child(shown_version(&version))
                 .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     if let Some(url) = &notes {
                         cx.open_url(url);
@@ -286,7 +309,7 @@ impl MainView {
                     row.child(version_link(version)).child(mute("·".into()))
                 };
                 row.child(
-                    link("update-apply", "actualizar")
+                    link("update-apply", apply_word())
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.update_click(cx))),
                 )
             }
@@ -320,7 +343,7 @@ impl MainView {
                     div()
                         .id("update-confirm")
                         .role(Role::Button)
-                        .aria_label("actualizar")
+                        .aria_label(apply_word())
                         .flex_none()
                         .px(px(8.))
                         .py(px(3.))
@@ -330,7 +353,7 @@ impl MainView {
                         .bg(color(theme::SURFACE))
                         .text_color(color(theme::INK))
                         .cursor_pointer()
-                        .child("[ok] actualizar")
+                        .child(format!("[ok] {}", apply_word()))
                         .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.update_click(cx))),
                 )
                 .child(mute("·".into()))
@@ -349,6 +372,7 @@ impl MainView {
                 ),
             Notice::Applying => row.child(marker(false)).child(mute("actualizando…".into())),
             Notice::Failed(version) => row.child(marker(false)).child(mute(match version {
+                Some(v) if CHANNEL.is_canary() => format!("no se pudo reiniciar en {v}"),
                 Some(v) => format!("v{v} no se pudo verificar"),
                 None => "la actualización no se pudo verificar".into(),
             })),
@@ -438,10 +462,11 @@ impl MainView {
                         div()
                             .text_size(px(13.))
                             .text_color(color(theme::BODY))
-                            .child(format!("v{}", env!("CARGO_PKG_VERSION"))),
+                            .child(installed_line(status)),
                     ),
             );
-        if active {
+        // The canary has nothing to check: scripts/canary.sh installs it.
+        if active && !CHANNEL.is_canary() {
             block = block.child(
                 div()
                     .flex()
@@ -494,11 +519,28 @@ fn sessions_word(n: usize) -> &'static str {
     }
 }
 
+/// «versión instalada»: `v0.9.0`, and in the canary also its build.
+fn installed_line(status: Option<&UpdateStatus>) -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    match status.filter(|s| s.active && CHANNEL.is_canary()) {
+        Some(status) => format!("v{version} canary {}", status.installed),
+        None => format!("v{version}"),
+    }
+}
+
 /// The `mute` line under the switch: when it last looked and what it found.
 pub(super) fn last_check_line(status: Option<&UpdateStatus>, now_ms: i64) -> String {
     let Some(status) = status.filter(|s| s.active) else {
         return "versión de desarrollo: no busca actualizaciones".into();
     };
+    if CHANNEL.is_canary() {
+        return match (status.state, &status.version) {
+            (UpdateState::Ready | UpdateState::Waiting, Some(build)) => {
+                format!("canary {build} instalada; se aplica al reiniciar o al cerrar la ventana")
+            }
+            _ => "canary local: se instala con scripts/canary.sh".into(),
+        };
+    }
     let when = match status.last_check_ms {
         Some(at) => format!(
             "última comprobación: {}",

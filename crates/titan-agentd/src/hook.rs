@@ -63,9 +63,17 @@ fn ask(_socket: &Path, _input: Value) -> Option<Value> {
 }
 
 /// The hook command for the `--settings` of a session: this executable,
-/// `hook` and the daemon's socket, quoted for the shell.
+/// `hook` and the daemon's socket, quoted for the shell. The canary names
+/// its `current` link instead: it keeps only its newest builds
+/// (ADR-0015 §3), and a session outlives many of them.
 pub fn command(socket: &Path) -> Option<String> {
     let exe = std::env::current_exe().ok()?;
+    let exe = match titan_agent_core::update::canary::canary_root(&exe) {
+        Some((root, _)) if titan_agent_core::channel::CHANNEL.is_canary() => {
+            root.join("current/bin/titan-agentd")
+        }
+        _ => exe,
+    };
     let quote = titan_agent_core::launch::shell_quote;
     Some(format!(
         "{} hook --socket {}",

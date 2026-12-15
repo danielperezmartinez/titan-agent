@@ -5,12 +5,13 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use titan_agent_core::channel::CHANNEL;
 use titan_agent_core::update::{APP_ID, BINARIES, Version};
 
 use crate::launch::point_current;
 
 /// The folder this launcher was unpacked in: the parent of its `bin/`.
-fn bundle_dir() -> Result<PathBuf, String> {
+pub(crate) fn bundle_dir() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().map_err(|error| error.to_string())?;
     let bin = exe
         .parent()
@@ -20,7 +21,7 @@ fn bundle_dir() -> Result<PathBuf, String> {
         .ok_or_else(|| format!("{} no está dentro de una carpeta bin/", exe.display()))
 }
 
-fn home() -> Result<PathBuf, String> {
+pub(crate) fn home() -> Result<PathBuf, String> {
     std::env::var_os("HOME")
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
@@ -32,7 +33,7 @@ fn data_dir(root: &Path) -> &Path {
     root.parent().unwrap_or(root)
 }
 
-fn desktop_path(root: &Path) -> PathBuf {
+pub(crate) fn desktop_path(root: &Path) -> PathBuf {
     data_dir(root)
         .join("applications")
         .join(format!("{APP_ID}.desktop"))
@@ -44,8 +45,14 @@ fn icon_path(root: &Path) -> PathBuf {
         .join(format!("{APP_ID}.svg"))
 }
 
-pub fn install() -> Result<(), String> {
-    let bundle = bundle_dir()?;
+/// The commands linked in `~/.local/bin`: `titan-agent` and `titan-team`,
+/// with `-canary` in the canary (ADR-0015).
+pub(crate) fn command(name: &str) -> String {
+    format!("{name}{}", CHANNEL.command_suffix())
+}
+
+/// Every binary is in the bundle's `bin/`.
+pub(crate) fn check_bundle(bundle: &Path) -> Result<(), String> {
     for binary in BINARIES {
         if !bundle.join("bin").join(binary).is_file() {
             return Err(format!(
@@ -54,6 +61,26 @@ pub fn install() -> Result<(), String> {
             ));
         }
     }
+    Ok(())
+}
+
+/// Writes the menu entry for `exec` if it changed.
+pub(crate) fn write_desktop_entry(root: &Path, exec: &Path) -> Result<(), String> {
+    // Until the user approves an icon of its own.
+    let desktop = desktop_entry(exec, "utilities-terminal");
+    let path = desktop_path(root);
+    if std::fs::read_to_string(&path).ok().as_deref() != Some(desktop.as_str()) {
+        write_file(&path, desktop.as_bytes())?;
+    }
+    Ok(())
+}
+
+pub fn install() -> Result<(), String> {
+    if CHANNEL.is_canary() {
+        return crate::canary::install();
+    }
+    let bundle = bundle_dir()?;
+    check_bundle(&bundle)?;
     let version = env!("CARGO_PKG_VERSION");
     let root = crate::install_dir()?;
     let versions = root.join("versions");
@@ -104,11 +131,12 @@ pub fn install() -> Result<(), String> {
 
 fn desktop_entry(exec: &Path, icon: &str) -> String {
     format!(
-        "[Desktop Entry]\nType=Application\nName=titan-agent\n\
+        "[Desktop Entry]\nType=Application\nName={}\n\
          GenericName=Torre de control de agentes\n\
          Comment=Sesiones de Claude Code y Codex en una sola ventana\n\
          Exec={}\nIcon={icon}\nTerminal=false\nCategories=Development;\n\
          StartupWMClass={APP_ID}\n",
+        CHANNEL.display_name(),
         exec.display()
     )
 }
@@ -133,7 +161,7 @@ pub fn launcher_version(path: &Path) -> Option<Version> {
 }
 
 /// Replaces `link` with a symbolic link to `target` (absolute).
-fn link(target: &Path, link: &Path) -> Result<(), String> {
+pub(crate) fn link(target: &Path, link: &Path) -> Result<(), String> {
     if std::fs::read_link(link).ok().as_deref() == Some(target) {
         return Ok(());
     }
@@ -148,7 +176,7 @@ fn link(target: &Path, link: &Path) -> Result<(), String> {
 }
 
 /// Copies one file through a temporary one and a rename.
-fn copy_file(source: &Path, path: &Path) -> Result<(), String> {
+pub(crate) fn copy_file(source: &Path, path: &Path) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -158,7 +186,7 @@ fn copy_file(source: &Path, path: &Path) -> Result<(), String> {
         .map_err(|error| format!("no se pudo copiar {}: {error}", path.display()))
 }
 
-fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     }
@@ -169,7 +197,7 @@ fn write_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
 }
 
 /// Copies a folder with its permissions and symbolic links.
-fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
+pub(crate) fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(to)?;
     for entry in std::fs::read_dir(from)? {
         let entry = entry?;
@@ -190,7 +218,7 @@ pub fn uninstall() -> Result<(), String> {
     let root = crate::install_dir()?;
     let bin = home()?.join(".local/bin");
     for name in ["titan-agent", "titan-team"] {
-        let path = bin.join(name);
+        let path = bin.join(command(name));
         if std::fs::read_link(&path).is_ok_and(|target| points_inside(&path, &target, &root)) {
             std::fs::remove_file(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         }
@@ -203,7 +231,10 @@ pub fn uninstall() -> Result<(), String> {
     if root.exists() {
         std::fs::remove_dir_all(&root).map_err(|e| format!("{}: {e}", root.display()))?;
     }
-    println!("titan-agent desinstalado (la configuración se conserva)");
+    println!(
+        "{} desinstalado (la configuración se conserva)",
+        CHANNEL.display_name()
+    );
     Ok(())
 }
 

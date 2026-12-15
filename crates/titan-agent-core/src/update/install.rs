@@ -7,13 +7,15 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 
 use super::Version;
+use crate::channel::{CHANNEL, Channel};
 use crate::protocol::TerminalRef;
 use crate::session::{Session, SessionState};
 
-/// Name of the install folder under the data folder.
-pub const INSTALL_DIR: &str = "titan-agent";
+/// Name of the install folder under the data folder (and of the settings
+/// folder): `titan-agent`, or `titan-agent-canary` in the canary.
+pub const INSTALL_DIR: &str = CHANNEL.dir();
 /// Application id: `.desktop`, icon and Wayland `app_id`.
-pub const APP_ID: &str = "io.github.danielperezmartinez.titanagent";
+pub const APP_ID: &str = CHANNEL.app_id();
 
 /// `update/pending.json`: a version applied but not yet confirmed.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,11 +136,21 @@ pub fn config_dir(
     if let Some(dir) = explicit.filter(|dir| !dir.is_empty()) {
         return Some(PathBuf::from(dir));
     }
+    config_dir_of(CHANNEL, xdg_config_home, home)
+}
+
+/// The settings folder of the app of `channel`, without the override: the
+/// canary reads the stable one's from here to copy it (ADR-0015 §4).
+pub fn config_dir_of(
+    channel: Channel,
+    xdg_config_home: Option<&str>,
+    home: Option<&str>,
+) -> Option<PathBuf> {
     match xdg_config_home.filter(|dir| dir.starts_with('/')) {
-        Some(dir) => Some(Path::new(dir).join(INSTALL_DIR)),
+        Some(dir) => Some(Path::new(dir).join(channel.dir())),
         None => home
             .filter(|h| !h.is_empty())
-            .map(|h| Path::new(h).join(".config").join(INSTALL_DIR)),
+            .map(|h| Path::new(h).join(".config").join(channel.dir())),
     }
 }
 
@@ -226,6 +238,10 @@ mod tests {
         assert_eq!(
             config_dir(None, Some("/x"), Some("/h")).unwrap(),
             Path::new("/x/titan-agent")
+        );
+        assert_eq!(
+            config_dir_of(Channel::Canary, None, Some("/h")).unwrap(),
+            Path::new("/h/.config/titan-agent-canary")
         );
     }
 }
