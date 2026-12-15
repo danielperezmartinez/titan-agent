@@ -1,11 +1,11 @@
 ---
 Nombre: Canary local instalada junto a la estable
-Estado: En curso
+Estado: Hecha
 Resumen: 'Implementar ADR-0015. Se trata de una segunda app, titan-agent canary, instalada en el PC del usuario y actualizada en local con scripts/canary.sh, sin PR ni release, para iterar rápido. Varias sesiones, seguidas o en paralelo, juntan sus commits en la rama local canary. Cuando todo está listo, una sola PR lleva los cambios a la estable. La propia infraestructura llega a main por la PR de la versión 0.9.0.'
 Decisiones: '[[Decisiones/ADR-0015 Canary local instalada junto a la estable]]. Versión 0.9.0 (minor), propuesta y aceptada por el usuario el 2026-12-14 («me parece bien»). Las sesiones en paralelo son un requisito deseable del usuario y se cumple. Se reinicia con el aviso de la cabecera y no automáticamente, para que una publicación de otra sesión no cierre la app a mitad de una prueba. La configuración se copia de la estable solo en el primer arranque; el botón para volver a copiarla queda para más adelante, si se echa de menos.'
 Bloqueada: []
 Fecha de creación: 2026-12-14T22:30:00+01:00
-Última modificación: 2026-12-14T22:30:00+01:00
+Última modificación: 2026-12-15T16:45:00+01:00
 ---
 
 # Canary local instalada junto a la estable
@@ -39,7 +39,7 @@ una vez con una PR y su versión.
 
 ## Verificación
 
-En curso. Hecho hasta ahora en la rama `feat/canary-local`:
+Hecho en la rama `feat/canary-local`, antes de la PR:
 
 - `cargo fmt`, `cargo clippy --workspace --all-targets -D warnings` y
   `cargo test --workspace` en verde, en local. Un test ajeno,
@@ -60,9 +60,28 @@ En curso. Hecho hasta ahora en la rama `feat/canary-local`:
   `anterior`: `update_status` dio `ready` con `#1 · 311dbfd`, sin
   reiniciarse. Al cerrarse el cliente, se reinició. El hook de Claude Code
   apunta a `current/bin/titan-agentd`.
-- Falta: probar la ventana (marca de la cabecera y clic en «reiniciar») y
-  la PR de la 0.9.0.
+- PR #33: checks `Cambios`, `Fugas`, `Verificar` y `Windows` en verde. El
+  paso nuevo «Flujo de la canary local» dio OK en el CI. Integrada con squash
+  el 2026-12-15 como `673a0ed`, con autorización del usuario. GitHub rechazó
+  el correo noreply y el squash lleva el correo principal (excepción de
+  [[README#Repositorio y publicación]]).
+- CI de `main` sobre `673a0ed` en verde antes de publicar.
+- «Publicar versión» de la 0.9.0, lanzado con autorización del usuario:
+  Preparar, Linux, Windows (experimental) y Publicar en verde. La etiqueta
+  `v0.9.0` está en `673a0ed` y la release es la última. El manifiesto
+  verifica con `packaging/minisign.pub` (format=1, version=0.9.0), y el
+  SHA-256 del tar.gz de Linux coincide con el del manifiesto.
+- `scripts/canary.sh sincronizar`: `canary` quedó en `673a0ed`, igual que
+  `main`. Se instaló la canary #3 y se borró `refs/canary/pr`.
+- Sin comprobar a mano: la ventana de la canary (marca de la cabecera y clic
+  en «reiniciar»). El usuario la probará al usarla.
 
 ## Resultado
 
-Pendiente.
+La versión 0.9.0 trae la canary local. Lleva el canal al compilar, builds
+numeradas en el lanzador, un daemon que vigila `current` y avisa con
+«reiniciar», y la marca de build en la cabecera. Lleva también
+`scripts/canary.sh` para varias sesiones seguidas o en paralelo, y su prueba
+`scripts/probar-canary.sh` en el CI. La canary #3 está instalada en el PC del
+usuario y `canary` está sobre main, lista para que las sesiones publiquen en
+ella.
