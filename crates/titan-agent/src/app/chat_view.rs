@@ -26,7 +26,7 @@ use crate::theme::{self, color, hairline};
 
 use super::chat_blocks::{LINE, item_block, link, working_line};
 use super::chat_menu::MenuUi;
-use super::chat_requests::{menu_overlay, request_block};
+use super::chat_requests::{Others, menu_overlay, request_block};
 use super::chat_select::Selecting;
 use super::rename::can_rename;
 use super::scrollbar::scrollbar;
@@ -67,6 +67,8 @@ pub(super) struct ChatUi {
     pub menu: Option<MenuUi>,
     /// Chosen option of each question: (request, question) → text.
     pub(super) choices: HashMap<(String, String), String>,
+    /// The questions answered with the user's own words, and their fields.
+    pub(super) others: Others,
     /// Events that came before the answer of `chat_open`, applied on it.
     early: Vec<Event>,
 }
@@ -95,6 +97,7 @@ impl MainView {
             sending: Vec::new(),
             menu: None,
             choices: HashMap::new(),
+            others: Others::default(),
             early: Vec::new(),
         });
     }
@@ -394,6 +397,11 @@ impl MainView {
         }
         let expanded = chat.expanded.clone();
         let choices = chat.choices.clone();
+        let others: HashMap<_, _> = chat
+            .others
+            .iter()
+            .map(|(at, other)| (at.clone(), other.field.clone()))
+            .collect();
         let scroll = chat.scroll.clone();
         let menu = chat.menu.as_ref().map(|m| {
             let rows = composer_menu::window(&m.selection, MENU_ROWS);
@@ -418,7 +426,7 @@ impl MainView {
             .collect();
         for (n, request) in view.state.requests.iter().enumerate() {
             painter.item(&request.id, rows.len() + n);
-            blocks.push(request_block(&mut painter, request, &choices, cx));
+            blocks.push(request_block(&mut painter, request, &choices, &others, cx));
         }
         if working {
             blocks.push(working_line(theme::agent_color(agent)));

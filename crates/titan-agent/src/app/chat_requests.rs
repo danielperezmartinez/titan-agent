@@ -4,10 +4,15 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use gpui::{AnyElement, ClickEvent, Context, Div, SharedString, Stateful, div, prelude::*, px};
+use gpui::{
+    AnyElement, ClickEvent, Context, Div, Entity, Focusable, SharedString, Stateful, Subscription,
+    Window, div, prelude::*, px,
+};
 use titan_agent::chat::question_answers;
 use titan_agent::composer_menu::TriggerKind;
-use titan_agent_core::chat::{ChatAnswer, ChatRequest, MenuAction, MenuEntry, RequestKind};
+use titan_agent_core::chat::{
+    ChatAnswer, ChatRequest, MenuAction, MenuEntry, Question, RequestKind,
+};
 
 use crate::theme::{self, color, hairline};
 
@@ -15,6 +20,91 @@ use super::MainView;
 use super::chat_blocks::diff_text;
 use super::chat_markdown::markdown_text;
 use super::chat_select::Painter;
+use super::composer::{Composer, ComposerEvent};
+
+/// A question of a request: (request, question).
+type QuestionAt = (String, String);
+
+pub(super) type Others = HashMap<QuestionAt, Other>;
+
+/// The field of «otra», inside its question.
+pub(super) struct Other {
+    pub(super) field: Entity<Composer>,
+    _events: Subscription,
+}
+
+impl MainView {
+    /// «otra» was chosen: its field opens, or takes the focus again.
+    fn open_other(&mut self, at: QuestionAt, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(chat) = self.chat.as_mut() else {
+            return;
+        };
+        if !chat.others.contains_key(&at) {
+            let field = cx.new(|cx| {
+                let mut field = Composer::single_line("", cx);
+                field.set_placeholder("tu respuesta… · enter la envía");
+                field
+            });
+            let of = at.clone();
+            let events = cx.subscribe(&field, move |this, field, event: &ComposerEvent, cx| {
+                match event {
+                    ComposerEvent::Changed => {
+                        let text = field.read(cx).text().to_string();
+                        if let Some(chat) = this.chat.as_mut() {
+                            chat.choices.insert(of.clone(), text);
+                        }
+                    }
+                    ComposerEvent::Submit => this.answer_questions(&of.0),
+                    ComposerEvent::Blurred => this.blur_composer = true,
+                    ComposerEvent::MenuKey(_) => {}
+                }
+                cx.notify();
+            });
+            chat.choices.remove(&at);
+            chat.others.insert(
+                at.clone(),
+                Other {
+                    field,
+                    _events: events,
+                },
+            );
+        }
+        let handle = chat.others[&at].field.read(cx).focus_handle(cx);
+        handle.focus(window, cx);
+        cx.notify();
+    }
+
+    /// Enter in «otra»: the answers go when no question is left.
+    fn answer_questions(&mut self, request: &str) {
+        let answers = self.chat.as_ref().and_then(|chat| {
+            let requests = &chat.view.as_ref()?.state.requests;
+            let found = requests.iter().find(|r| r.id == request)?;
+            let RequestKind::Question { questions } = &found.kind else {
+                return None;
+            };
+            question_answers(questions, &chosen(request, questions, &chat.choices))
+        });
+        if let Some(answers) = answers {
+            self.answer_request(request, ChatAnswer::Answers { answers });
+            self.blur_composer = true;
+        }
+    }
+}
+
+/// What is chosen in each question of `request`.
+fn chosen(
+    request: &str,
+    questions: &[Question],
+    choices: &HashMap<QuestionAt, String>,
+) -> BTreeMap<String, String> {
+    questions
+        .iter()
+        .filter_map(|q| {
+            let text = choices.get(&(request.to_string(), q.id.clone()))?;
+            Some((q.id.clone(), text.clone()))
+        })
+        .collect()
+}
 
 fn answer_button(id: String, label: &'static str, primary: bool, danger: bool) -> Stateful<Div> {
     div()
@@ -49,7 +139,8 @@ fn answer_button(id: String, label: &'static str, primary: bool, danger: bool) -
 pub(super) fn request_block(
     painter: &mut Painter,
     request: &ChatRequest,
-    choices: &HashMap<(String, String), String>,
+    choices: &HashMap<QuestionAt, String>,
+    others: &HashMap<QuestionAt, Entity<Composer>>,
     cx: &mut Context<MainView>,
 ) -> AnyElement {
     let id = request.id.clone();
@@ -227,85 +318,77 @@ pub(super) fn request_block(
             let mut frame = frame;
             for question in questions {
                 frame = frame.child(title(question.question.clone()));
-                let chosen = choices
-                    .get(&(request.id.clone(), question.id.clone()))
-                    .cloned();
+                let at = (request.id.clone(), question.id.clone());
+                let other = others.get(&at).cloned();
+                let choice = choices.get(&at).cloned();
                 let mut labels: Vec<(String, String)> = question
                     .options
                     .iter()
                     .map(|o| (o.label.clone(), o.description.clone()))
                     .collect();
                 if question.other {
-                    labels.push((
-                        String::new(),
-                        "otra · lo que hay escrito en el campo".into(),
-                    ));
+                    labels.push((String::new(), "escribe tu respuesta".into()));
                 }
                 for (label, description) in labels {
-                    let selected = chosen.as_deref() == Some(label.as_str());
-                    let (request_id, question_id, value) =
-                        (request.id.clone(), question.id.clone(), label.clone());
-                    frame = frame.child(
-                        div()
-                            .id(SharedString::from(format!(
-                                "opt-{}-{}-{}",
-                                request.id, question.id, label
-                            )))
-                            .flex()
-                            .gap(px(10.))
-                            .mt(px(6.))
-                            .px(px(8.))
-                            .py(px(6.))
-                            .border_1()
-                            .rounded(px(4.))
-                            .border_color(if selected {
-                                color(theme::ACCENT)
-                            } else {
-                                hairline()
-                            })
-                            .bg(color(theme::CANVAS))
-                            .text_size(px(12.))
-                            .cursor_pointer()
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                // «otra»: the user's own text, from the field.
-                                let value = if value.is_empty() {
-                                    this.chat_composer.read(cx).text().trim().to_string()
+                    // Writing the same words as an option does not choose it.
+                    let selected = match &other {
+                        Some(_) => label.is_empty(),
+                        None => choice.as_deref() == Some(label.as_str()),
+                    };
+                    let field = other.clone().filter(|_| label.is_empty());
+                    let (at, value) = (at.clone(), label.clone());
+                    frame =
+                        frame.child(
+                            div()
+                                .id(SharedString::from(format!(
+                                    "opt-{}-{}-{}",
+                                    request.id, question.id, label
+                                )))
+                                .flex()
+                                .items_center()
+                                .gap(px(10.))
+                                .mt(px(6.))
+                                .px(px(8.))
+                                .py(px(6.))
+                                .border_1()
+                                .rounded(px(4.))
+                                .border_color(if selected {
+                                    color(theme::ACCENT)
                                 } else {
-                                    value.clone()
-                                };
-                                if let Some(chat) = this.chat.as_mut() {
-                                    chat.choices
-                                        .insert((request_id.clone(), question_id.clone()), value);
-                                }
-                                cx.notify();
-                            }))
-                            .child(div().text_color(color(theme::ACCENT)).child(if selected {
-                                "(*)"
-                            } else {
-                                "( )"
-                            }))
-                            .child(
-                                div()
-                                    .text_color(color(theme::INK))
-                                    .child(if label.is_empty() {
+                                    hairline()
+                                })
+                                .bg(color(theme::CANVAS))
+                                .text_size(px(12.))
+                                .cursor_pointer()
+                                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                    if value.is_empty() {
+                                        this.open_other(at.clone(), window, cx);
+                                    } else if let Some(chat) = this.chat.as_mut() {
+                                        chat.others.remove(&at);
+                                        chat.choices.insert(at.clone(), value.clone());
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(div().text_color(color(theme::ACCENT)).child(if selected {
+                                    "(*)"
+                                } else {
+                                    "( )"
+                                }))
+                                .child(div().text_color(color(theme::INK)).child(
+                                    if label.is_empty() {
                                         "otra".to_string()
                                     } else {
                                         label.clone()
-                                    }),
-                            )
-                            .child(div().text_color(color(theme::MUTE)).child(description)),
-                    );
+                                    },
+                                ))
+                                .child(match field {
+                                    Some(field) => div().flex_grow_1().min_w(px(0.)).child(field),
+                                    None => div().text_color(color(theme::MUTE)).child(description),
+                                }),
+                        );
                 }
             }
-            let chosen: BTreeMap<String, String> = questions
-                .iter()
-                .filter_map(|q| {
-                    choices
-                        .get(&(request.id.clone(), q.id.clone()))
-                        .map(|text| (q.id.clone(), text.clone()))
-                })
-                .collect();
-            let answers = question_answers(questions, &chosen);
+            let answers = question_answers(questions, &chosen(&request.id, questions, choices));
             frame
                 .child(
                     div()
