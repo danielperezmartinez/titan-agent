@@ -22,6 +22,9 @@ pub enum MdLine {
     Quote(String),
     /// The lines of a fenced block, verbatim.
     Code(Vec<String>),
+    /// A table, already drawn: its lines, with every column as wide as its
+    /// widest cell.
+    Table(Vec<String>),
     /// `---`, `***` or `___`.
     Rule,
     /// An empty line.
@@ -43,7 +46,11 @@ pub enum Inline {
 pub fn parse(text: &str) -> Vec<MdLine> {
     let mut lines = Vec::new();
     let mut code: Option<Vec<String>> = None;
-    for line in text.lines() {
+    let source: Vec<&str> = text.lines().collect();
+    let mut next = 0;
+    while next < source.len() {
+        let line = source[next];
+        next += 1;
         let trimmed = line.trim_start();
         if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
             match code.take() {
@@ -56,11 +63,125 @@ pub fn parse(text: &str) -> Vec<MdLine> {
             block.push(line.to_string());
             continue;
         }
+        // A table is its header, the line of dashes and its rows.
+        if trimmed.starts_with('|')
+            && let Some(dashes) = source.get(next).filter(|l| is_dashes(l))
+        {
+            let columns = cells(dashes).len();
+            let mut rows = vec![cells(line)];
+            next += 1;
+            while let Some(row) = source.get(next).filter(|l| l.trim_start().starts_with('|')) {
+                rows.push(cells(row));
+                next += 1;
+            }
+            lines.push(MdLine::Table(draw_table(rows, columns)));
+            continue;
+        }
         lines.push(parse_line(line));
     }
     if let Some(block) = code {
         lines.push(MdLine::Code(block));
     }
+    lines
+}
+
+/// Characters of a cell in one line of a table; a longer one takes more
+/// lines.
+const CELL_WIDTH: usize = 44;
+
+/// `|---|:-:|`: the line under a table's header.
+fn is_dashes(line: &str) -> bool {
+    let line = line.trim();
+    line.starts_with('|') && line.contains('-') && line.chars().all(|c| "|-: ".contains(c))
+}
+
+/// The cells of a row, without their inline marks.
+fn cells(line: &str) -> Vec<String> {
+    let line = line.trim().trim_start_matches('|');
+    let line = line.strip_suffix('|').unwrap_or(line);
+    let mut cells = vec![String::new()];
+    let mut chars = line.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '\\' if chars.peek() == Some(&'|') => {
+                chars.next();
+                cells.last_mut().expect("one cell").push('|');
+            }
+            '|' => cells.push(String::new()),
+            c => cells.last_mut().expect("one cell").push(c),
+        }
+    }
+    cells.iter().map(|cell| inline(cell.trim()).0).collect()
+}
+
+/// `text` in lines of [`CELL_WIDTH`] at most, broken between words.
+fn wrap_cell(text: &str) -> Vec<String> {
+    let mut lines = vec![String::new()];
+    for word in text.split_whitespace() {
+        let mut word: Vec<char> = word.chars().collect();
+        loop {
+            let line = lines.last_mut().expect("one line");
+            let used = line.chars().count();
+            let space = usize::from(used > 0);
+            if used + space + word.len() <= CELL_WIDTH {
+                if space == 1 {
+                    line.push(' ');
+                }
+                line.extend(word.iter());
+                break;
+            }
+            if used > 0 {
+                lines.push(String::new());
+                continue;
+            }
+            // A word longer than a line.
+            line.extend(word.drain(..CELL_WIDTH));
+            lines.push(String::new());
+        }
+    }
+    lines
+}
+
+fn draw_table(rows: Vec<Vec<String>>, columns: usize) -> Vec<String> {
+    let rows: Vec<Vec<Vec<String>>> = rows
+        .into_iter()
+        .map(|row| {
+            let mut row: Vec<_> = row.iter().take(columns).map(|c| wrap_cell(c)).collect();
+            row.resize(columns, vec![String::new()]);
+            row
+        })
+        .collect();
+    let width = |column: usize| {
+        rows.iter()
+            .flat_map(|row| &row[column])
+            .map(|line| line.chars().count())
+            .max()
+            .unwrap_or(0)
+    };
+    let widths: Vec<usize> = (0..columns).map(width).collect();
+    let rule = |left: &str, middle: &str, right: &str| {
+        let bars: Vec<String> = widths.iter().map(|w| "─".repeat(w + 2)).collect();
+        format!("{left}{}{right}", bars.join(middle))
+    };
+    let mut lines = vec![rule("┌", "┬", "┐")];
+    for (n, row) in rows.iter().enumerate() {
+        if n > 0 {
+            lines.push(rule("├", "┼", "┤"));
+        }
+        let height = row.iter().map(Vec::len).max().unwrap_or(1);
+        for at in 0..height {
+            let line: Vec<String> = row
+                .iter()
+                .zip(&widths)
+                .map(|(cell, width)| {
+                    let text = cell.get(at).map_or("", String::as_str);
+                    format!(" {text}{} ", " ".repeat(width - text.chars().count()))
+                })
+                .collect();
+            lines.push(format!("│{}│", line.join("│")));
+        }
+    }
+    lines.push(rule("└", "┴", "┘"));
     lines
 }
 

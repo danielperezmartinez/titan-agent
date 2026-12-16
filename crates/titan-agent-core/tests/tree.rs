@@ -32,6 +32,7 @@ fn session(key: &str, project: &str, parent: Option<&str>, started: i64) -> Sess
         state_since_ms: None,
         pid: None,
         attach: None,
+        dialog: false,
         stoppable: false,
         launched_here: false,
     }

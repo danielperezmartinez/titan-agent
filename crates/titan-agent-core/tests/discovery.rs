@@ -71,6 +71,9 @@ fn claude_states_follow_status_and_state() {
     use SessionState::*;
     assert_eq!(claude_state(Some("busy"), Some("blocked")), NeedsYou);
     assert_eq!(claude_state(Some("idle"), Some("working")), Waiting);
+    // The last turn's summary says nothing of a turn that runs.
+    assert_eq!(claude_state(Some("busy"), Some("done")), Working);
+    assert_eq!(claude_state(Some("waiting"), Some("working")), NeedsYou);
     assert_eq!(claude_state(Some("busy"), Some("working")), Working);
     assert_eq!(claude_state(None, Some("working")), Working);
     assert_eq!(

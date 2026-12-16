@@ -29,6 +29,7 @@ fn session(key: &str, root: &str, project: &str, ts: i64) -> Session {
         state_since_ms: None,
         pid: None,
         attach: None,
+        dialog: false,
         stoppable: false,
         launched_here: false,
     }

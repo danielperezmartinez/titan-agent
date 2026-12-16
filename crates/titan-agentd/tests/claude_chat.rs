@@ -22,11 +22,18 @@ struct Claude {
     transcript: std::path::PathBuf,
 }
 
-fn agents(fake: &Fake, status: &str) {
-    let project = fake.root.join("project");
-    let list = json!([{"id": "abcd1234", "sessionId": ID, "cwd": project, "kind": "background",
-                       "status": status, "name": "prueba"}]);
-    fs::write(fake.root.join("agents.json"), list.to_string()).unwrap();
+/// The session as `claude agents --json` lists it, with `fields` on top.
+fn entry(fake: &Fake, fields: Value) {
+    let mut session = json!({"id": "abcd1234", "pid": 1, "sessionId": ID,
+                             "cwd": fake.root.join("project"), "kind": "background",
+                             "name": "prueba"});
+    for (key, value) in fields.as_object().unwrap() {
+        session[key] = value.clone();
+    }
+    // With a rename: the daemon never reads half a list.
+    let next = fake.root.join("agents.next");
+    fs::write(&next, json!([session]).to_string()).unwrap();
+    fs::rename(&next, fake.root.join("agents.json")).unwrap();
 }
 
 fn start() -> Claude {
@@ -51,11 +58,24 @@ fn start() -> Claude {
     )
     .unwrap();
     fs::write(fake.root.join("tpath"), transcript.to_str().unwrap()).unwrap();
-    agents(&fake, "idle");
+    entry(&fake, json!({"status": "idle"}));
     // `--resume <id> <text>` writes the prompt as Claude Code would and
     // waits, like the attached TUI, until Ctrl+Z.
     let script = r#"#!/bin/sh
 if [ "$1" = agents ]; then cat "$FIXTURE_ROOT/agents.json"; exit 0; fi
+if [ "$1" = --bg ]; then
+    printf '%s\n' "$*" >> "$FIXTURE_ROOT/resume-calls"
+    printf '{"type":"user","uuid":"woken-%s","message":{"content":"%s"}}\n' "$$" "$5" >> "$(cat "$FIXTURE_ROOT/tpath")"
+    echo 'backgrounded · abcd1234 · prueba'
+    exit 0
+fi
+if [ "$1" = attach ]; then
+    printf '%s\n' "$*" >> "$FIXTURE_ROOT/resume-calls"
+    stty raw -echo
+    key=$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' ')
+    [ "$key" = 1b ] && printf '{"type":"user","uuid":"stop","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}\n' >> "$(cat "$FIXTURE_ROOT/tpath")"
+    exit 0
+fi
 if [ "$1" = --resume ]; then
     printf '%s\n' "$*" >> "$FIXTURE_ROOT/resume-calls"
     printf '{"type":"user","uuid":"sent-%s","message":{"content":"%s"}}\n' "$$" "$3" >> "$(cat "$FIXTURE_ROOT/tpath")"
@@ -159,19 +179,116 @@ fn the_transcript_is_the_chat_and_a_message_goes_by_resume() {
     }
 }
 
+/// `chat_send` of `text`.
+fn send(client: &mut Client, text: &str) -> Value {
+    client.request(
+        "chat_send",
+        json!({"session": format!("cl:{ID}"), "text": text}),
+    )
+}
+
+fn calls(c: &Claude) -> Vec<String> {
+    fs::read_to_string(c.fake.root.join("resume-calls"))
+        .unwrap_or_default()
+        .lines()
+        .map(str::to_string)
+        .collect()
+}
+
 #[test]
-fn nothing_is_sent_while_claude_works() {
+fn the_chat_goes_on_after_every_turn() {
+    // A live session is `done` or `blocked` once its turn ends.
+    for state in ["done", "blocked", "working"] {
+        let c = start();
+        entry(&c.fake, json!({"status": "idle", "state": state}));
+        let mut client = c.fake.connect();
+        let snapshot = open(&mut client);
+        assert_eq!(snapshot["state"]["status"], "idle", "{state}: {snapshot}");
+        assert!(snapshot["state"]["detail"].is_null(), "{state}: {snapshot}");
+        let sent = send(&mut client, "Sigue");
+        assert_eq!(sent["result"]["outcome"], "started", "{state}: {sent}");
+        assert_eq!(calls(&c), [format!("--resume {ID} Sigue")]);
+    }
+}
+
+#[test]
+fn a_message_goes_in_while_claude_works_but_not_in_a_dialog() {
     let c = start();
     let mut client = c.fake.connect();
     open(&mut client);
-    agents(&c.fake, "busy");
+    entry(&c.fake, json!({"status": "busy", "state": "working"}));
     client.state_with("working");
-    let sent = client.request(
-        "chat_send",
-        json!({"session": format!("cl:{ID}"), "text": "Otra cosa"}),
+    let sent = send(&mut client, "Otra cosa");
+    assert_eq!(sent["result"]["outcome"], "queued", "{sent}");
+    assert_eq!(calls(&c).len(), 1);
+
+    entry(
+        &c.fake,
+        json!({"status": "waiting", "state": "blocked", "waitingFor": "input needed"}),
     );
+    client.state_with("waiting");
+    let sent = send(&mut client, "Y otra");
     assert_eq!(sent["error"]["code"], "busy", "{sent}");
-    assert!(!c.fake.root.join("resume-calls").exists());
+    assert_eq!(calls(&c).len(), 1);
+}
+
+#[test]
+fn a_message_wakes_a_session_without_a_process() {
+    let c = start();
+    entry(
+        &c.fake,
+        json!({"pid": null, "status": null, "state": "blocked"}),
+    );
+    let mut client = c.fake.connect();
+    let snapshot = open(&mut client);
+    assert_eq!(snapshot["state"]["status"], "idle", "{snapshot}");
+    let sent = send(&mut client, "-Despierta");
+    assert_eq!(sent["result"]["outcome"], "started", "{sent}");
+    assert_eq!(calls(&c), [format!("--bg --resume {ID} -- -Despierta")]);
+    let item = client.event("chat_item");
+    assert_eq!(item["item"]["text"], "-Despierta");
+}
+
+#[test]
+fn esc_stops_the_turn() {
+    let c = start();
+    entry(&c.fake, json!({"status": "busy", "state": "working"}));
+    let mut file = fs::OpenOptions::new()
+        .append(true)
+        .open(&c.transcript)
+        .unwrap();
+    writeln!(
+        file,
+        r#"{{"type":"user","uuid":"u2","message":{{"content":"Larga"}}}}"#
+    )
+    .unwrap();
+    let mut client = c.fake.connect();
+    open(&mut client);
+    client.state_with("working");
+    let stopped = client.request("chat_interrupt", json!({"session": format!("cl:{ID}")}));
+    assert!(stopped.get("result").is_some(), "{stopped}");
+    assert_eq!(calls(&c), ["attach abcd1234"]);
+    let note = client.event("chat_item");
+    assert_eq!(note["item"]["text"], "turno detenido");
+}
+
+#[test]
+fn a_transcript_that_moves_is_followed() {
+    let c = start();
+    let mut client = c.fake.connect();
+    open(&mut client);
+    let moved = c.fake.root.join(".claude/projects/-otra-carpeta");
+    fs::create_dir_all(&moved).unwrap();
+    let path = moved.join(format!("{ID}.jsonl"));
+    fs::rename(&c.transcript, &path).unwrap();
+    let mut file = fs::OpenOptions::new().append(true).open(&path).unwrap();
+    writeln!(
+        file,
+        r#"{{"type":"assistant","uuid":"a9","message":{{"content":[{{"type":"text","text":"Desde la worktree"}}]}}}}"#
+    )
+    .unwrap();
+    let item = client.event("chat_item");
+    assert_eq!(item["item"]["text"], "Desde la worktree");
 }
 
 #[test]

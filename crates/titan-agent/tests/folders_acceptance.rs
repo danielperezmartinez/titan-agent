@@ -29,6 +29,7 @@ fn session(root: &str, name: &str) -> Session {
         state_since_ms: None,
         pid: None,
         attach: None,
+        dialog: false,
         stoppable: false,
         launched_here: false,
     }

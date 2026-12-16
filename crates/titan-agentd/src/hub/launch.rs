@@ -381,7 +381,7 @@ fn launch_answer(id: u64, answer: Result<LaunchResult, (&'static str, String)>) 
 /// Runs a launch command once, without a shell, and returns its output. Its
 /// output goes to temporary files, not pipes: `claude --bg` leaves a
 /// background process behind that could keep a pipe open.
-fn run_once(
+pub(super) fn run_once(
     program: &str,
     args: &[String],
     cwd: &str,

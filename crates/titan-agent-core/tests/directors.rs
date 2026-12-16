@@ -48,6 +48,7 @@ fn claude(id: &str, cwd: &str, state: SessionState) -> Session {
         state_since_ms: Some(0),
         pid: None,
         attach: None,
+        dialog: false,
         stoppable: false,
         launched_here: false,
     }

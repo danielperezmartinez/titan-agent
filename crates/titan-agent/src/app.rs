@@ -38,6 +38,8 @@ use crate::theme::{self, color};
 
 mod chat_blocks;
 mod chat_markdown;
+mod chat_requests;
+mod chat_select;
 mod chat_view;
 mod composer;
 mod detail;
@@ -81,6 +83,8 @@ enum Pending {
     ChatFiles(String),
     /// Other `chat_*` requests: only an error is shown.
     Chat,
+    /// `chat_send` to this session, with its text: it goes back if it fails.
+    ChatSend(String, String),
     /// An `update_*` request answered with the updater's status.
     Update,
     /// `update_apply`: on success the window reopens through the launcher.
@@ -451,6 +455,7 @@ impl MainView {
                 Some(Pending::ChatMenu(key)) => self.chat_menu_answer(&key, Ok(result)),
                 Some(Pending::ChatFiles(key)) => self.chat_files_answer(&key, Ok(result)),
                 Some(Pending::Chat) => {}
+                Some(Pending::ChatSend(key, text)) => self.chat_sent(&key, &text, None, cx),
                 Some(Pending::Projects) => self.projects_refused = None,
                 Some(Pending::Open) | None => {}
             },
@@ -475,6 +480,7 @@ impl MainView {
                     Some(Pending::ChatMenu(key)) => self.chat_menu_answer(&key, Err(error)),
                     Some(Pending::ChatFiles(key)) => self.chat_files_answer(&key, Err(error)),
                     Some(Pending::Chat) => self.chat_failed(error),
+                    Some(Pending::ChatSend(k, text)) => self.chat_sent(&k, &text, Some(error), cx),
                     Some(Pending::Projects) => self.projects_refused = Some(error.message),
                     // Sessions started working since the status: ask.
                     Some(Pending::UpdateApply) if error.code == "confirm_needed" => {

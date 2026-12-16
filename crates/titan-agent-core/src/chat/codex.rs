@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::{
     CHAT_ITEMS, ChatAnswer, ChatItem, ChatItemKind, ChatRequest, ChatState, ChatStatus, MenuAction,
     MenuEntry, PlanStatus, PlanStep, Question, QuestionOption, QueuedMessage, RequestKind,
-    clip_text,
+    clip_output, clip_text,
 };
 
 /// What one message changed, for the daemon to send on.
@@ -83,6 +83,11 @@ fn item_kind(item: &Value) -> Option<ChatItemKind> {
                 item.get("command").and_then(Value::as_str).unwrap_or(""),
             )),
             exit_code: item.get("exitCode").and_then(Value::as_i64),
+            tool: None,
+            output: item
+                .get("aggregatedOutput")
+                .and_then(Value::as_str)
+                .and_then(clip_output),
         },
         "fileChange" => {
             let changes = item.get("changes").and_then(Value::as_array);

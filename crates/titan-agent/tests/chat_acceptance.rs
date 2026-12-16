@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use titan_agent::chat::{ChatView, DiffLine, diff_lines, plan_marker, prefix, status_line};
+use titan_agent::chat::{ChatView, DiffLine, diff_lines, plan_marker, status_line};
 use titan_agent::composer_menu::{Accept, Selection, TriggerKind, accept, filter, trigger};
 use titan_agent::conversation::{SessionBody, default_body, toggle_monitor, toggle_terminal};
 use titan_agent_core::chat::*;
@@ -108,32 +108,6 @@ fn chat_view_updates_in_place_isolates_sessions_and_formats_blocks() {
             line
         );
     }
-    assert_eq!(
-        prefix(
-            &ChatItemKind::User { text: "hi".into() },
-            AgentCli::Codex,
-            "sample"
-        ),
-        Some("tú ›".into())
-    );
-    assert_eq!(
-        prefix(&item("a", "hi").kind, AgentCli::Codex, "sample"),
-        Some("cx sample ›".into())
-    );
-    assert_eq!(
-        prefix(&item("a", "hi").kind, AgentCli::ClaudeCode, "sample"),
-        Some("cl sample ›".into())
-    );
-    assert_eq!(
-        prefix(
-            &ChatItemKind::Reasoning {
-                text: "think".into()
-            },
-            AgentCli::Codex,
-            "sample"
-        ),
-        None
-    );
     assert_eq!(
         diff_lines(
             "diff --git a/f b/f\nindex abc..def\n--- a/f\n+++ b/f\n@@ -1 +1 @@\n-old\n+new\n same"

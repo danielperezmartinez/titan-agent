@@ -27,6 +27,11 @@ pub fn hairline() -> Rgba {
     rgba(0xfdfcfc1f)
 }
 
+/// Background of the selected text: `accent` at 40 %, so it reads on it.
+pub fn selection() -> Hsla {
+    rgba(0x0a84ff66).into()
+}
+
 pub fn color(hex: u32) -> Rgba {
     rgb(hex)
 }

@@ -97,7 +97,10 @@ def cl_conversation(sid, model):
             cl_assistant("s3", model, [{"type": "tool_use", "id": "st1", "name": "Bash",
                                         "input": {"command": "cargo test -p shared hosts",
                                                   "description": "Tests de hosts"}}]),
-            cl_result("s4", "st1", "test result: ok. 12 passed"),
+            cl_result("s4", "st1", "running 12 tests\ntest hosts::carga ... ok\n"
+                      "test hosts::duplicados ... ok\ntest hosts::orden ... ok\n"
+                      "test hosts::maximo ... ok\ntest hosts::vacio ... ok\n\n"
+                      "test result: ok. 12 passed"),
             cl_assistant("s5", model, [{"type": "tool_use", "id": "st2", "name": "Edit",
                                         "input": {"file_path": "crates/shared/src/hosts.rs",
                                                   "old_string": "const MAX: usize = 32;",
@@ -111,6 +114,18 @@ def cl_conversation(sid, model):
             cl_assistant("s8", model, [{"type": "text", "text":
                 "## Hosts sincronizados\n\n- **3 nuevos**: `nas`, `rpi-salon`, `vps-2`\n"
                 "- 1 renombrado: `old-vps` → `vps-1`\n\nSubo el máximo a 64 en `hosts.rs`."}]),
+            cl_user("s9", "Compara las dos opciones para los duplicados.\n\n"
+                          "Ten en cuenta:\n- el orden de la lista\n- los alias"),
+            cl_assistant("s10", model, [{"type": "text", "text":
+                "Las dos quitan los duplicados, pero no conservan lo mismo.\n\n"
+                "La primera recorre la lista una vez.\nLa segunda la ordena antes, y por eso pierde el "
+                "orden que le dio el usuario.\n\n"
+                "| Opción | Orden | Alias |\n|---|---|---|\n"
+                "| Conjunto de vistos | se conserva | gana el primero |\n"
+                "| Ordenar y comparar | se pierde | gana el último |\n\n"
+                "```rust\nlet mut vistos = HashSet::new();\n"
+                "hosts.retain(|h| vistos.insert(h.nombre.clone()));\n```\n\n"
+                "1. Uso la primera.\n2. Añado un test con alias repetidos."}]),
             end,
         ]
     if sid.endswith("d3"):

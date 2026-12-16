@@ -318,6 +318,7 @@ impl LaunchSpec {
             state_since_ms: Some(launched_at_ms),
             pid: None,
             attach: None,
+            dialog: false,
             stoppable: false,
             launched_here: true,
         }

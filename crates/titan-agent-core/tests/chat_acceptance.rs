@@ -187,7 +187,9 @@ fn codex_history_streaming_requests_and_retention_form_one_conversation() {
         chat.items()[1].kind,
         ChatItemKind::Command {
             command: "echo hi".into(),
-            exit_code: Some(0)
+            exit_code: Some(0),
+            tool: None,
+            output: None
         }
     );
     let before = chat.items().to_vec();

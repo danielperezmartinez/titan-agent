@@ -1,6 +1,6 @@
 //! Own tests of how the chat lays out turns and reads the agent's markdown.
 
-use titan_agent::chat::rows;
+use titan_agent::chat::{DiffLine, command_title, diff_body, preview, rows};
 use titan_agent::markdown::{Inline, MdLine, inline, parse};
 use titan_agent_core::chat::{ChatItem, ChatItemKind};
 
@@ -36,49 +36,87 @@ fn command(id: &str) -> ChatItem {
         ChatItemKind::Command {
             command: "ls".into(),
             exit_code: Some(0),
+            tool: None,
+            output: None,
         },
     )
 }
 
 #[test]
-fn one_block_per_turn_and_one_thinking_per_stretch() {
+fn one_thinking_per_stretch_and_none_without_text() {
+    let empty = item(
+        "r0",
+        ChatItemKind::Reasoning {
+            text: String::new(),
+        },
+    );
     let items = [
         user("u1"),
+        empty,
         thinking("r1"),
         command("c1"),
         thinking("r2"),
         agent("a1"),
         thinking("r3"),
         agent("a2"),
-        user("u2"),
-        user("u3"),
-        agent("a3"),
     ];
-    let got: Vec<(&str, bool)> = rows(&items)
-        .iter()
-        .map(|r| (items[r.index].id.as_str(), r.starts_turn))
-        .collect();
-    assert_eq!(
-        got,
-        [
-            ("u1", true),
-            ("r1", true),
-            ("c1", false),
-            ("a1", false),
-            ("r3", false),
-            ("a2", false),
-            ("u2", true),
-            ("u3", true),
-            ("a3", true),
-        ]
-    );
+    let got: Vec<&str> = rows(&items).iter().map(|r| items[*r].id.as_str()).collect();
+    assert_eq!(got, ["u1", "r1", "c1", "a1", "r3", "a2"]);
 }
 
 #[test]
-fn a_chat_that_starts_with_the_agent_opens_a_block() {
-    let items = [agent("a1"), command("c1")];
-    let starts: Vec<bool> = rows(&items).iter().map(|r| r.starts_turn).collect();
-    assert_eq!(starts, [true, false]);
+fn commands_read_as_in_claude_code() {
+    let title = |c: &str, t, open| {
+        let (name, rest) = command_title(c, t, open);
+        format!("{name}{rest}")
+    };
+    assert_eq!(title("cargo test", Some("Bash"), false), "Bash(cargo test)");
+    assert_eq!(
+        title("Read src/a.rs", Some("Read"), false),
+        "Read(src/a.rs)"
+    );
+    assert_eq!(title("ListAgents", Some("ListAgents"), false), "ListAgents");
+    assert_eq!(title("ls", None, false), "$ ls");
+    assert_eq!(title("a\nb\nc\nd", Some("Bash"), false), "Bash(a\nb…)");
+    assert_eq!(title("a\nb\nc\nd", Some("Bash"), true), "Bash(a\nb\nc\nd)");
+    assert_eq!(preview("1\n2\n3\n4\n5", 3, false), ("1\n2\n3".into(), 2));
+    assert_eq!(preview("1\n2\n3\n4", 3, false), ("1\n2\n3\n4".into(), 0));
+}
+
+#[test]
+fn a_diff_without_its_headers() {
+    let (lines, added, removed) = diff_body("--- /w/a\n+++ /w/a\n@@ @@\n-uno\n+dos\n+tres");
+    assert_eq!((added, removed), (2, 1));
+    assert_eq!(lines[0], (DiffLine::Removed, "-uno"));
+    assert_eq!(lines.len(), 3);
+}
+
+#[test]
+fn tables_are_drawn() {
+    let text = "antes\n| Uno | `Dos` |\n|---|:-:|\n| a | b \\| c |\n| solo |\ndespués";
+    assert_eq!(
+        parse(text),
+        vec![
+            MdLine::Text("antes".into()),
+            MdLine::Table(vec![
+                "┌──────┬───────┐".into(),
+                "│ Uno  │ Dos   │".into(),
+                "├──────┼───────┤".into(),
+                "│ a    │ b | c │".into(),
+                "├──────┼───────┤".into(),
+                "│ solo │       │".into(),
+                "└──────┴───────┘".into(),
+            ]),
+            MdLine::Text("después".into()),
+        ]
+    );
+    let long = format!("| {} |\n|---|", "palabra ".repeat(12));
+    let MdLine::Table(lines) = &parse(&long)[0] else {
+        panic!("a table");
+    };
+    assert_eq!(lines.len(), 5, "{lines:?}");
+    // Without its dashes it is text (it may still be streaming).
+    assert_eq!(parse("| a | b |"), vec![MdLine::Text("| a | b |".into())]);
 }
 
 #[test]

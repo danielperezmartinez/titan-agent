@@ -38,7 +38,8 @@ fn a_transcript_becomes_the_conversation() {
     );
     assert!(matches!(kinds[1], ChatItemKind::Reasoning { .. }));
     assert!(
-        matches!(kinds[2], ChatItemKind::Command { command, exit_code: Some(0) } if command == "ls")
+        matches!(kinds[2], ChatItemKind::Command { command, exit_code: Some(0), output: Some(out), .. }
+            if command == "ls" && out == "a.txt")
     );
     match kinds[3] {
         ChatItemKind::FileChange { paths, diff } => {
@@ -224,4 +225,54 @@ fn settings_menu_and_skills() {
         Some(("equipo".into(), "Dirige".into()))
     );
     assert_eq!(skill_front("# sin front matter"), None);
+}
+
+#[test]
+fn messages_taken_in_the_middle_of_a_turn_and_notices() {
+    let mut chat = ClaudeChat::new();
+    chat.feed(r#"{"type":"user","uuid":"u1","message":{"content":"hola"}}"#);
+    chat.feed(r#"{"type":"queue-operation","operation":"enqueue","content":"y adiós"}"#);
+    chat.feed(
+        r#"{"type":"queue-operation","operation":"enqueue","content":"<task-notification>x</task-notification>"}"#,
+    );
+    let queue = chat.queue();
+    assert_eq!(queue.len(), 1, "only the user's: {queue:?}");
+    assert_eq!(queue[0].text, "y adiós");
+    assert_eq!(
+        chat.prompts("y adiós"),
+        1,
+        "in the queue it already arrived"
+    );
+    chat.feed(
+        r#"{"type":"queue-operation","operation":"remove","content":"y adiós","reason":"absorbed_mid_turn"}"#,
+    );
+    let taken = chat.feed(
+        r#"{"type":"attachment","attachment":{"type":"queued_command","prompt":"y adiós","source_uuid":"q1"}}"#,
+    );
+    assert!(chat.queue().is_empty());
+    assert!(matches!(&taken[0].kind, ChatItemKind::User { text } if text == "y adiós"));
+    assert_eq!(taken[0].turn, "u1");
+
+    let note = chat.feed(
+        r#"{"type":"user","uuid":"n1","message":{"content":"<task-notification>\n<summary>Tarea lista</summary>\n</task-notification>"}}"#,
+    );
+    assert!(matches!(&note[0].kind, ChatItemKind::Note { text } if text == "Tarea lista"));
+    let command = chat.feed(
+        r#"{"type":"user","uuid":"n2","message":{"content":"<command-name>/model</command-name>\n<command-args>opus</command-args>"}}"#,
+    );
+    assert!(matches!(&command[0].kind, ChatItemKind::User { text } if text == "/model opus"));
+    chat.feed(
+        r#"{"type":"user","uuid":"n3","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}"#,
+    );
+    assert!(!chat.turn_open());
+}
+
+#[test]
+fn command_output_is_plain_text() {
+    use titan_agent_core::chat::clip_output;
+    assert_eq!(
+        clip_output("\n\u{1b}[32mok\u{1b}[0m\r\n\tdos\n\n").as_deref(),
+        Some("ok\n    dos")
+    );
+    assert_eq!(clip_output(" \n"), None);
 }

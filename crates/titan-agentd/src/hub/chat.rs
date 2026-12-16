@@ -20,6 +20,8 @@ use super::{Hub, send_to};
 #[cfg(unix)]
 mod claude;
 #[cfg(unix)]
+mod claude_send;
+#[cfg(unix)]
 mod worker;
 
 /// How long a request waits for the chat's connection to answer.
@@ -144,18 +146,13 @@ impl Hub {
                 })
             }
             AgentCli::ClaudeCode => {
-                let id = session.strip_prefix("cl:").unwrap_or(session).to_string();
-                let transcript = self
-                    .config
-                    .home
-                    .clone()
-                    .unwrap_or_default()
-                    .join(".claude")
-                    .join("projects")
-                    .join(titan_agent_core::discovery::claude_project_dir(&cwd))
-                    .join(format!("{id}.jsonl"));
+                let target = claude::Target {
+                    id: session.strip_prefix("cl:").unwrap_or(session).to_string(),
+                    short_id: thread,
+                    cwd,
+                };
                 self.open_or_join(client, session, move |hub, key, generation, rx, ready| {
-                    claude::run(hub, key, generation, id, cwd, transcript, rx, ready);
+                    claude::run(hub, key, generation, target, rx, ready);
                 })
             }
         }

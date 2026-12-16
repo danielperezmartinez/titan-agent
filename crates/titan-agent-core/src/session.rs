@@ -179,6 +179,11 @@ pub struct Session {
     /// `None` when the CLI offers no way to attach to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attach: Option<Vec<String>>,
+    /// A dialog of its CLI is open (a permission, a question): it takes no
+    /// message until it is answered. `NeedsYou` without it is a turn that
+    /// ended asking something, which a message answers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dialog: bool,
     /// Whether the daemon can stop it with an official command.
     #[serde(default)]
     pub stoppable: bool,

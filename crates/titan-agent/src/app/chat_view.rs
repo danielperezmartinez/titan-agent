@@ -10,7 +10,8 @@
 use std::collections::{HashMap, HashSet};
 
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, ScrollHandle, SharedString, Window, div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Div, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ScrollHandle, SharedString, Window, div, prelude::*, px,
 };
 use serde_json::json;
 use titan_agent::chat::{ChatView, agent_field_hint, agent_status_line, can_send};
@@ -24,7 +25,9 @@ use titan_agent_core::session::{AgentCli, Session};
 
 use crate::theme::{self, color, hairline};
 
-use super::chat_blocks::{RowLook, item_block, link, menu_overlay, request_block};
+use super::chat_blocks::{LINE, item_block, link, working_line};
+use super::chat_requests::{menu_overlay, request_block};
+use super::chat_select::Selecting;
 use super::composer::MenuKey;
 use super::{MainView, Pending};
 
@@ -60,8 +63,12 @@ pub(super) struct ChatUi {
     error: Option<String>,
     /// Items (and turn diffs) unfolded with `[v]`.
     pub(super) expanded: HashSet<String>,
-    scroll: ScrollHandle,
+    pub(super) scroll: ScrollHandle,
+    /// The next painting goes to the end.
     stick: bool,
+    pub(super) select: Selecting,
+    /// Messages on their way to the session.
+    sending: Vec<String>,
     pub menu: Option<MenuUi>,
     /// Chosen option of each question: (request, question) → text.
     pub(super) choices: HashMap<(String, String), String>,
@@ -88,6 +95,8 @@ impl MainView {
             expanded: HashSet::new(),
             scroll: ScrollHandle::new(),
             stick: true,
+            select: Selecting::default(),
+            sending: Vec::new(),
             menu: None,
             choices: HashMap::new(),
             early: Vec::new(),
@@ -139,7 +148,10 @@ impl MainView {
         match chat.view.as_mut() {
             None => chat.early.push(event.clone()),
             Some(view) => {
-                if view.apply(event) && matches!(event, Event::ChatItem { .. }) {
+                // It follows what arrives only from the end: whoever reads
+                // or selects above stays there.
+                let below = chat.scroll.max_offset().y + chat.scroll.offset().y;
+                if view.apply(event) && below < px(LINE * 2.) {
                     chat.stick = true;
                 }
             }
@@ -233,15 +245,15 @@ impl MainView {
         if text.trim().is_empty() {
             return;
         }
-        // Claude Code takes nothing while it works: the draft stays.
+        // What cannot be sent now stays in the field.
         let agent = self.shown_session(&key).map(|s| s.agent);
         let state = self
             .chat
             .as_ref()
             .and_then(|c| c.view.as_ref())
             .map(|v| &v.state);
-        if let (Some(AgentCli::ClaudeCode), Some(state)) = (agent, state)
-            && !can_send(state, AgentCli::ClaudeCode)
+        if let (Some(agent), Some(state)) = (agent, state)
+            && !can_send(state, agent)
         {
             return;
         }
@@ -249,13 +261,52 @@ impl MainView {
             session: key.clone(),
             text: text.clone(),
         });
-        self.pending.insert(id, Pending::Chat);
+        self.pending
+            .insert(id, Pending::ChatSend(key.clone(), text.clone()));
+        if let Some(chat) = self.chat.as_mut() {
+            chat.sending.push(text.clone());
+            chat.stick = true;
+            chat.select.clear();
+        }
         self.drafts.record_sent(&key, &text);
         self.drafts.save(&key, "");
         self.chat_composer.update(cx, |composer, cx| {
             composer.last_sent = Some(text);
             composer.clear(cx);
         });
+    }
+
+    /// The answer to a `chat_send`. A message that did not arrive goes back
+    /// to the field, unless the user is already writing another.
+    pub(super) fn chat_sent(
+        &mut self,
+        key: &str,
+        text: &str,
+        error: Option<ErrorBody>,
+        cx: &mut Context<Self>,
+    ) {
+        let shown = self.chat.as_mut().filter(|c| c.key == key);
+        let here = shown.is_some();
+        if let Some(chat) = shown
+            && let Some(at) = chat.sending.iter().position(|t| t == text)
+        {
+            chat.sending.remove(at);
+        }
+        let Some(error) = error else {
+            return;
+        };
+        self.chat_failed(error);
+        if !here {
+            if self.drafts.draft(key).is_empty() {
+                self.drafts.save(key, text);
+            }
+        } else if self.chat_composer.read(cx).text().is_empty() {
+            self.chat_composer.update(cx, |composer, cx| {
+                composer.content.replace(None, text);
+                cx.emit(super::composer::ComposerEvent::Changed);
+                cx.notify();
+            });
+        }
     }
 
     pub(super) fn chat_simple(&mut self, request: Request) {
@@ -499,7 +550,6 @@ impl MainView {
     /// The body of a session with a chat: the conversation, the requests,
     /// the queue, the status line and the field.
     pub(super) fn chat_body(&mut self, session: &Session, cx: &mut Context<Self>) -> Div {
-        let model = session.model.clone().unwrap_or_else(|| "modelo".into());
         let Some(chat) = self.chat.as_mut() else {
             return div();
         };
@@ -541,29 +591,30 @@ impl MainView {
             )
         });
         let agent = session.agent;
-        // The running turn: the last block of the agent, while it works.
+        let working = view.state.status == ChatStatus::Working;
         let rows = titan_agent::chat::rows(&view.items);
-        let running = (view.state.status == ChatStatus::Working)
-            .then(|| rows.iter().rev().find(|r| r.starts_turn))
-            .flatten()
-            .map(|r| r.index);
-        let blocks: Vec<AnyElement> = rows
+        let ids = rows.iter().map(|at| view.items[*at].id.clone());
+        let asked = view.state.requests.iter().map(|r| r.id.clone());
+        let mut painter = chat.select.painter(ids.chain(asked));
+        let mut blocks: Vec<AnyElement> = rows
             .iter()
             .enumerate()
-            .map(|(n, row)| {
-                let look = RowLook {
-                    starts_turn: row.starts_turn,
-                    first: n == 0,
-                    working: running == Some(row.index),
-                };
-                item_block(&view.items[row.index], look, agent, &model, &expanded, cx)
-            })
+            .map(|(row, at)| item_block(&mut painter, &view.items[*at], row, &expanded, cx))
             .collect();
-        let requests: Vec<AnyElement> = view
-            .state
-            .requests
+        for (n, request) in view.state.requests.iter().enumerate() {
+            painter.item(&request.id, rows.len() + n);
+            blocks.push(request_block(&mut painter, request, &choices, cx));
+        }
+        if working {
+            blocks.push(working_line(theme::agent_color(agent)));
+        }
+        chat.select.painted(painter);
+        // Claude Code lists it as soon as it has it.
+        let sending: Vec<AnyElement> = chat
+            .sending
             .iter()
-            .map(|request| request_block(request, &choices, cx))
+            .filter(|text| !view.state.queue.iter().any(|m| m.text == **text))
+            .map(|text| queued_line("[>] enviando ·", text).into_any_element())
             .collect();
         let queue: Vec<AnyElement> = view
             .state
@@ -572,38 +623,26 @@ impl MainView {
             .map(|message| {
                 let id = message.id.clone();
                 let key = view.session.clone();
-                div()
-                    .flex()
-                    .gap(px(8.))
-                    .px(px(16.))
-                    .py(px(4.))
-                    .text_size(px(12.))
-                    .text_color(color(theme::MUTE))
-                    .child("[+] en cola ·")
-                    .child(
-                        div()
-                            .min_w(px(0.))
-                            .overflow_hidden()
-                            .text_ellipsis()
-                            .whitespace_nowrap()
-                            .text_color(color(theme::BODY))
-                            .child(message.text.replace('\n', " ")),
-                    )
-                    .child(
-                        link(SharedString::from(format!("unqueue-{id}")), "[x] quitar")
-                            .text_color(color(theme::BODY))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                this.chat_simple(Request::ChatUnqueue {
-                                    session: key.clone(),
-                                    id: id.clone(),
-                                });
-                                cx.notify();
-                            })),
-                    )
-                    .into_any_element()
+                let line = queued_line("[+] en cola ·", &message.text);
+                if agent == AgentCli::ClaudeCode {
+                    // It has no way to take a message back.
+                    return line.into_any_element();
+                }
+                line.child(
+                    link(SharedString::from(format!("unqueue-{id}")), "[x] quitar")
+                        .text_color(color(theme::BODY))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.chat_simple(Request::ChatUnqueue {
+                                session: key.clone(),
+                                id: id.clone(),
+                            });
+                            cx.notify();
+                        })),
+                )
+                .into_any_element()
             })
+            .chain(sending)
             .collect();
-        let working = view.state.status == ChatStatus::Working;
         let menu_open = menu.is_some();
         let (marker, tone) = match view.state.status {
             ChatStatus::Idle => ("[+]", theme::MUTE),
@@ -626,7 +665,6 @@ impl MainView {
             .child(div().text_color(color(tone)).child(marker))
             .child(agent_status_line(&view.state, session.agent))
             .child(div().flex_grow_1())
-            .children(view.state.detail.clone())
             .when(menu_open, |d| {
                 d.child(
                     div()
@@ -634,25 +672,28 @@ impl MainView {
                         .child("↑↓ elegir · tab/enter aceptar · esc cerrar"),
                 )
             })
-            // Claude Code is stopped in its terminal (Esc).
-            .when(
-                working && !menu_open && session.agent == AgentCli::Codex,
-                |d| {
-                    d.child(
-                        link("chat-stop", "[x] detener")
-                            .text_color(color(theme::BODY))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                this.chat_simple(Request::ChatInterrupt {
-                                    session: key.clone(),
-                                });
-                                cx.notify();
-                            })),
-                    )
-                },
-            );
+            .when(working && !menu_open, |d| {
+                d.child(
+                    link("chat-stop", "[x] detener")
+                        .text_color(color(theme::BODY))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.chat_simple(Request::ChatInterrupt {
+                                session: key.clone(),
+                            });
+                            cx.notify();
+                        })),
+                )
+            });
         // The menu floats over the field and its status line.
         let field = div()
             .relative()
+            // Selecting in the field leaves what was selected above.
+            .capture_any_mouse_down(cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                if let Some(chat) = this.chat.as_mut() {
+                    chat.select.clear();
+                }
+                cx.notify();
+            }))
             .child(status)
             .child(
                 div()
@@ -668,6 +709,9 @@ impl MainView {
             .flex()
             .flex_col()
             .size_full()
+            .capture_key_down(
+                cx.listener(|this, event: &KeyDownEvent, _, cx| this.select_key(event, cx)),
+            )
             .child(
                 div()
                     .id("chat-scroll")
@@ -675,9 +719,28 @@ impl MainView {
                     .min_h(px(0.))
                     .overflow_y_scroll()
                     .track_scroll(&scroll)
-                    .py(px(8.))
-                    .children(blocks)
-                    .children(requests),
+                    .py(px(16.))
+                    .text_size(px(13.))
+                    .line_height(px(LINE))
+                    .cursor_text()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                            this.select_down(event, window, cx);
+                        }),
+                    )
+                    .on_mouse_move(cx.listener(|this, event: &MouseMoveEvent, _, cx| {
+                        this.select_move(event, cx);
+                    }))
+                    .on_mouse_up(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseUpEvent, _, cx| this.select_up(cx)),
+                    )
+                    .on_mouse_up_out(
+                        MouseButton::Left,
+                        cx.listener(|this, _: &MouseUpEvent, _, cx| this.select_up(cx)),
+                    )
+                    .children(blocks),
             )
             .when(!queue.is_empty(), |d| {
                 d.child(
@@ -690,4 +753,25 @@ impl MainView {
             })
             .child(field)
     }
+}
+
+/// A message that the session has not taken yet, in one line.
+fn queued_line(state: &'static str, text: &str) -> Div {
+    div()
+        .flex()
+        .gap(px(8.))
+        .px(px(16.))
+        .py(px(4.))
+        .text_size(px(12.))
+        .text_color(color(theme::MUTE))
+        .child(state)
+        .child(
+            div()
+                .min_w(px(0.))
+                .overflow_hidden()
+                .text_ellipsis()
+                .whitespace_nowrap()
+                .text_color(color(theme::BODY))
+                .child(text.replace('\n', " ")),
+        )
 }

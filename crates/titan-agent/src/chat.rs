@@ -75,87 +75,120 @@ pub fn status_line(state: &ChatState) -> &'static str {
     }
 }
 
-/// [`status_line`] for a session of `agent`: Claude Code never queues, so
-/// while it works the message waits in the field; a session that needs an
-/// answer outside the chat says where.
-pub fn agent_status_line(state: &ChatState, agent: AgentCli) -> &'static str {
+/// [`status_line`] for a session of `agent`: Claude Code has no queue of
+/// turns (it takes the message in the middle of the one that runs), a
+/// session that needs an answer outside the chat says where, and one that
+/// cannot be written says why.
+pub fn agent_status_line(state: &ChatState, agent: AgentCli) -> String {
     match (state.status, agent) {
-        (ChatStatus::Working, AgentCli::ClaudeCode) => "trabajando · espera a que acabe",
-        (ChatStatus::Waiting, _) if state.requests.is_empty() => {
-            "te necesita · responde en el terminal ([t])"
+        (ChatStatus::Working, AgentCli::ClaudeCode) => {
+            "trabajando · puedes escribir: lo lee sin parar".into()
         }
-        _ => status_line(state),
+        (ChatStatus::Waiting, _) if state.requests.is_empty() => {
+            "te necesita · responde en el terminal ([t])".into()
+        }
+        (ChatStatus::ReadOnly, _) => match &state.detail {
+            Some(why) => format!("solo lectura: {why}"),
+            None => status_line(state).into(),
+        },
+        (ChatStatus::Idle, _) => match &state.detail {
+            Some(how) => how.clone(),
+            None => status_line(state).into(),
+        },
+        _ => status_line(state).into(),
     }
 }
 
 /// [`field_hint`] for a session of `agent`.
 pub fn agent_field_hint(state: &ChatState, name: &str, agent: AgentCli) -> String {
     match (state.status, agent) {
-        (ChatStatus::Working | ChatStatus::Waiting, AgentCli::ClaudeCode) => {
-            format!("escribe a {name}… · se podrá enviar cuando acabe")
+        (ChatStatus::ReadOnly | ChatStatus::Unreadable, _) => {
+            "aquí no se puede escribir a esta sesión".into()
+        }
+        (ChatStatus::Working, AgentCli::ClaudeCode) => {
+            format!("escribe a {name}… · lo lee mientras trabaja")
+        }
+        (ChatStatus::Waiting, AgentCli::ClaudeCode) => {
+            format!("escribe a {name}… · se podrá enviar cuando respondas")
         }
         _ => field_hint(state, name),
     }
 }
 
-/// Whether Enter sends now: Codex takes a message in any live state (it
-/// queues it); Claude Code only when it is free.
+/// Whether Enter sends now: at any moment of the session, but in a dialog
+/// of Claude Code, which takes nothing until it is answered.
 pub fn can_send(state: &ChatState, agent: AgentCli) -> bool {
     match state.status {
-        ChatStatus::Idle => true,
-        ChatStatus::Working | ChatStatus::Waiting => agent == AgentCli::Codex,
+        ChatStatus::Idle | ChatStatus::Working => true,
+        ChatStatus::Waiting => agent == AgentCli::Codex,
         ChatStatus::ReadOnly | ChatStatus::Unreadable => false,
     }
 }
 
-/// The author prefix of an item: `tú ›` for the user; `cx <model> ›` or
-/// `cl <model> ›` (by the session's agent) for the agent's text; `None` for
-/// the other kinds, which have no prefix.
-pub fn prefix(kind: &ChatItemKind, agent: AgentCli, model: &str) -> Option<String> {
-    match kind {
-        ChatItemKind::User { .. } => Some("tú ›".into()),
-        ChatItemKind::Agent { .. } => {
-            let cli = match agent {
-                AgentCli::Codex => "cx",
-                AgentCli::ClaudeCode => "cl",
-            };
-            Some(format!("{cli} {model} ›"))
-        }
-        _ => None,
-    }
-}
-
-/// One painted item of the conversation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Row {
-    /// Its place in the chat's items.
-    pub index: usize,
-    /// It opens a block, with the hairline above and the author prefix: a
-    /// message of the user, or the agent's first item after it.
-    pub starts_turn: bool,
-}
-
-/// The items that are painted, oldest first: one block and one prefix per
-/// turn (the agent's text, reasoning, commands and edits of a turn read as
-/// its lines), and one «pensando…» per stretch of the agent's activity
-/// (the reasoning between two messages folds into the first one).
-pub fn rows(items: &[ChatItem]) -> Vec<Row> {
+/// The places, in the chat's items, of those that are painted, oldest
+/// first: all but the reasoning without text (Claude Code's) and the one
+/// that follows another in the same stretch of the agent's activity.
+pub fn rows(items: &[ChatItem]) -> Vec<usize> {
     let mut rows = Vec::new();
     let mut thinking = false;
-    // The kind of the block being painted: `Some(true)` the user's.
-    let mut user_block: Option<bool> = None;
     for (index, item) in items.iter().enumerate() {
-        let user = matches!(item.kind, ChatItemKind::User { .. });
-        match item.kind {
-            ChatItemKind::Reasoning { .. } if std::mem::replace(&mut thinking, true) => continue,
+        match &item.kind {
+            ChatItemKind::Reasoning { text } => {
+                if text.trim().is_empty() || std::mem::replace(&mut thinking, true) {
+                    continue;
+                }
+            }
             ChatItemKind::User { .. } | ChatItemKind::Agent { .. } => thinking = false,
             _ => {}
         }
-        let starts_turn = user || user_block != Some(false);
-        user_block = Some(user);
-        rows.push(Row { index, starts_turn });
+        rows.push(index);
     }
     rows
+}
+
+/// The title of a command as Claude Code writes it: the tool and, between
+/// brackets, what it does (`Bash(cargo test)`, `Read(src/main.rs)`); a
+/// plain shell command has no tool and goes after a `$`. Folded, only its
+/// first two lines.
+pub fn command_title(command: &str, tool: Option<&str>, open: bool) -> (String, String) {
+    let what = tool
+        .and_then(|tool| command.strip_prefix(tool))
+        .filter(|rest| rest.is_empty() || rest.starts_with(' '))
+        .unwrap_or(command)
+        .trim();
+    let (mut shown, hidden) = preview(what, 2, open);
+    if hidden > 0 {
+        shown.push('…');
+    }
+    match tool {
+        Some(tool) if shown.is_empty() => (tool.to_string(), String::new()),
+        Some(tool) => (tool.to_string(), format!("({shown})")),
+        None => ("$".to_string(), format!(" {shown}")),
+    }
+}
+
+/// The first `max` lines of `text` and how many are left out; all of them
+/// when `open`, or when only one would be left out.
+pub fn preview(text: &str, max: usize, open: bool) -> (String, usize) {
+    let lines: Vec<&str> = text.lines().collect();
+    if open || lines.len() <= max + 1 {
+        return (lines.join("\n"), 0);
+    }
+    (lines[..max].join("\n"), lines.len() - max)
+}
+
+/// The lines of a diff that say something in the conversation (not its
+/// headers) and how many it adds and removes.
+pub fn diff_body(diff: &str) -> (Vec<(DiffLine, &str)>, usize, usize) {
+    let lines: Vec<(DiffLine, &str)> = diff_lines(diff)
+        .into_iter()
+        .filter(|(kind, line)| {
+            *kind != DiffLine::Header && !(*kind == DiffLine::Hunk && line.trim() == "@@ @@")
+        })
+        .collect();
+    let count = |wanted| lines.iter().filter(|(kind, _)| *kind == wanted).count();
+    let (added, removed) = (count(DiffLine::Added), count(DiffLine::Removed));
+    (lines, added, removed)
 }
 
 /// How a line of a diff is painted.

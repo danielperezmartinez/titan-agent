@@ -18,7 +18,10 @@ use crate::session::{AgentCli, Session, SessionKind, SessionState, short_model};
 /// `state = blocked` → te necesita; `state = done | stopped` → terminada;
 /// `state = failed | error` → terminada con error; otherwise `status = busy`
 /// → trabajando and `status = idle` → en espera; a lone `state = working`
-/// counts as trabajando.
+/// counts as trabajando. `state` is only Claude Code's summary of the last
+/// turn (checked with 2.1.348: a live, idle session is `done` or `blocked`
+/// after every turn), so a turn that runs (`busy`) is never terminada, and
+/// only `status = waiting` is an open dialog ([`Session::dialog`]).
 pub fn parse_claude_agents(json: &str) -> Result<Vec<Session>, String> {
     let value: Value = serde_json::from_str(json).map_err(|error| error.to_string())?;
     let entries = value
@@ -66,6 +69,7 @@ fn claude_session(entry: &Value) -> Option<Session> {
         started_at_ms: entry.get("startedAt").and_then(Value::as_i64),
         state_since_ms: None,
         pid,
+        dialog: text("status").as_deref() == Some("waiting"),
         attach: background.then(|| vec!["claude".into(), "attach".into(), cli_id.clone()]),
         stoppable: background && state.is_live(),
         launched_here: false,
@@ -76,6 +80,8 @@ fn claude_session(entry: &Value) -> Option<Session> {
 pub fn claude_state(status: Option<&str>, state: Option<&str>) -> SessionState {
     match state {
         Some("blocked") => return SessionState::NeedsYou,
+        _ if status == Some("waiting") => return SessionState::NeedsYou,
+        _ if status == Some("busy") => return SessionState::Working,
         Some("done") | Some("stopped") | Some("completed") => {
             return SessionState::Finished { failed: false };
         }
@@ -193,6 +199,7 @@ pub fn codex_session(thread: &Value, loaded: bool) -> Option<Session> {
             "unix://".into(),
             id,
         ]),
+        dialog: false,
         stoppable: state == SessionState::Working || state == SessionState::NeedsYou,
         launched_here: false,
     })

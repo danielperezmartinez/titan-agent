@@ -583,6 +583,7 @@ mod tests {
             state_since_ms: Some(since),
             pid: None,
             attach: None,
+            dialog: false,
             stoppable: false,
             launched_here: false,
         }

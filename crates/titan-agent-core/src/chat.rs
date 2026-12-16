@@ -16,6 +16,8 @@ pub mod codex;
 pub const CHAT_ITEMS: usize = 300;
 /// Characters (not bytes) kept of an item's text or diff.
 pub const CHAT_TEXT_MAX: usize = 20_000;
+/// Characters kept of what a command printed.
+pub const CHAT_OUTPUT_MAX: usize = 4_000;
 
 /// One block of the conversation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,11 +42,17 @@ pub enum ChatItemKind {
     Agent { text: String },
     /// The agent's reasoning summary (shown folded).
     Reasoning { text: String },
-    /// A command and, once finished, its exit code.
+    /// A command and, once finished, its exit code and what it printed.
     Command {
         command: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         exit_code: Option<i64>,
+        /// The tool that ran, when it is not a plain shell command of Codex
+        /// (`Bash`, `Read`…).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output: Option<String>,
     },
     /// Files changed by one item, with their diff.
     FileChange { paths: Vec<String>, diff: String },
@@ -217,10 +225,40 @@ pub enum MenuAction {
 
 /// `text` cut to [`CHAT_TEXT_MAX`] characters, with `…` when it is cut.
 pub fn clip_text(text: &str) -> String {
-    if text.chars().count() <= CHAT_TEXT_MAX {
+    clip(text, CHAT_TEXT_MAX)
+}
+
+/// What a command printed, without its colours nor the blank lines around
+/// it, cut to [`CHAT_OUTPUT_MAX`]; `None` when it printed nothing.
+pub fn clip_output(text: &str) -> Option<String> {
+    let mut plain = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            // An escape sequence: `ESC [ … letter`, or `ESC` and one char.
+            '\u{1b}' => {
+                if chars.next() == Some('[') {
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+            }
+            '\r' => {}
+            '\t' => plain.push_str("    "),
+            c => plain.push(c),
+        }
+    }
+    let plain = plain.trim_end().trim_start_matches('\n');
+    (!plain.is_empty()).then(|| clip(plain, CHAT_OUTPUT_MAX))
+}
+
+fn clip(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
         return text.to_string();
     }
-    let mut cut: String = text.chars().take(CHAT_TEXT_MAX - 1).collect();
+    let mut cut: String = text.chars().take(max - 1).collect();
     cut.push('…');
     cut
 }
