@@ -5,7 +5,7 @@ Resumen: 'Segunda tanda de ajustes sobre la canary: barras de desplazamiento, co
 Decisiones: '[[ADR-0019 Renombrar sesiones por la vía de cada CLI]] y [[Barras, divisor, menú contextual y markdown en el campo]], aceptadas tras la prueba del usuario, igual que [[ADR-0020 Permisos y preguntas de Claude Code que esperan en el chat]]. El usuario pide reunirlo todo sin subirlo todavía (2026-12-16).'
 Bloqueada: []
 Fecha de creación: 2026-12-16T18:16:25+01:00
-Última modificación: 2026-12-16T22:50:00+01:00
+Última modificación: 2026-12-16T22:56:00+01:00
 ---
 
 # Desplazamiento, columna ajustable, menús y campo de texto
@@ -56,7 +56,8 @@ Peticiones del usuario del 2026-12-16 sobre la canary. Va en la misma PR que
   [[Paridad del chat con cada CLI y su mantenimiento]] y
   [[Pegar imágenes en el chat]]). Con todo junto, clippy con `-D warnings` y los
   378 tests en verde, y miradas las escenas `codex`, `chat-imagenes-enviadas` y
-  `archivada`. La canary #8 no lleva estas tres.
+  `archivada`. La canary #9 lleva el mismo
+  código que la rama.
 - Falta: que el usuario pruebe esas tres en la canary, confirmar la versión (propuesta, 0.10.0) y ponerla, la PR y su CI.
 
 ## Resultado
