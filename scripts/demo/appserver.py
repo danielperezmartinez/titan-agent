@@ -71,10 +71,12 @@ def answer(method, p):
         for n, (turn, item) in enumerate(t["items"]):
             item = dict(item, id=item.get("id", f"{tid}-{n}"))
             if not turns or turns[-1]["id"] != turn:
-                turns.append({"id": turn, "status": "completed", "items": []})
+                turns.append({"id": turn, "status": "completed", "items": [],
+                              **t.get("ended", {}).get(turn, {})})
             turns[-1]["items"].append(item)
         if t.get("active") and turns:
             turns[-1]["status"] = "inProgress"
+            turns[-1]["startedAt"] = t.get("started")
         turns.reverse()
         limit = int(p.get("limit") or len(turns))
         return {"data": turns[:limit], "nextCursor": None}

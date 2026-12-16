@@ -453,6 +453,7 @@ impl ClaudeChat {
                                 exit_code: None,
                                 tool: Some(tool.clone()),
                                 output: None,
+                                duration_ms: None,
                             },
                         },
                     };

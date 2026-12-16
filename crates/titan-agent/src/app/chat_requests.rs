@@ -321,6 +321,7 @@ pub(super) fn request_block(
                 let at = (request.id.clone(), question.id.clone());
                 let other = others.get(&at).cloned();
                 let choice = choices.get(&at).cloned();
+                let open_question = question.options.is_empty();
                 let mut labels: Vec<(String, String)> = question
                     .options
                     .iter()
@@ -337,55 +338,56 @@ pub(super) fn request_block(
                     };
                     let field = other.clone().filter(|_| label.is_empty());
                     let (at, value) = (at.clone(), label.clone());
-                    frame =
-                        frame.child(
-                            div()
-                                .id(SharedString::from(format!(
-                                    "opt-{}-{}-{}",
-                                    request.id, question.id, label
-                                )))
-                                .flex()
-                                .items_center()
-                                .gap(px(10.))
-                                .mt(px(6.))
-                                .px(px(8.))
-                                .py(px(6.))
-                                .border_1()
-                                .rounded(px(4.))
-                                .border_color(if selected {
-                                    color(theme::ACCENT)
+                    frame = frame.child(
+                        div()
+                            .id(SharedString::from(format!(
+                                "opt-{}-{}-{}",
+                                request.id, question.id, label
+                            )))
+                            .flex()
+                            .items_center()
+                            .gap(px(10.))
+                            .mt(px(6.))
+                            .px(px(8.))
+                            .py(px(6.))
+                            .border_1()
+                            .rounded(px(4.))
+                            .border_color(if selected {
+                                color(theme::ACCENT)
+                            } else {
+                                hairline()
+                            })
+                            .bg(color(theme::CANVAS))
+                            .text_size(px(12.))
+                            .cursor_pointer()
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                if value.is_empty() {
+                                    this.open_other(at.clone(), window, cx);
+                                } else if let Some(chat) = this.chat.as_mut() {
+                                    chat.others.remove(&at);
+                                    chat.choices.insert(at.clone(), value.clone());
+                                }
+                                cx.notify();
+                            }))
+                            .child(div().text_color(color(theme::ACCENT)).child(if selected {
+                                "(*)"
+                            } else {
+                                "( )"
+                            }))
+                            .child(div().text_color(color(theme::INK)).child(
+                                if label.is_empty() && open_question {
+                                    "respuesta".to_string()
+                                } else if label.is_empty() {
+                                    "otra".to_string()
                                 } else {
-                                    hairline()
-                                })
-                                .bg(color(theme::CANVAS))
-                                .text_size(px(12.))
-                                .cursor_pointer()
-                                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                    if value.is_empty() {
-                                        this.open_other(at.clone(), window, cx);
-                                    } else if let Some(chat) = this.chat.as_mut() {
-                                        chat.others.remove(&at);
-                                        chat.choices.insert(at.clone(), value.clone());
-                                    }
-                                    cx.notify();
-                                }))
-                                .child(div().text_color(color(theme::ACCENT)).child(if selected {
-                                    "(*)"
-                                } else {
-                                    "( )"
-                                }))
-                                .child(div().text_color(color(theme::INK)).child(
-                                    if label.is_empty() {
-                                        "otra".to_string()
-                                    } else {
-                                        label.clone()
-                                    },
-                                ))
-                                .child(match field {
-                                    Some(field) => div().flex_grow_1().min_w(px(0.)).child(field),
-                                    None => div().text_color(color(theme::MUTE)).child(description),
-                                }),
-                        );
+                                    label.clone()
+                                },
+                            ))
+                            .child(match field {
+                                Some(field) => div().flex_grow_1().min_w(px(0.)).child(field),
+                                None => div().text_color(color(theme::MUTE)).child(description),
+                            }),
+                    );
                 }
             }
             let answers = question_answers(questions, &chosen(&request.id, questions, choices));

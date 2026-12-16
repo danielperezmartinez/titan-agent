@@ -2,6 +2,7 @@
 //! a window, exposed so their behaviour can be tested from `tests/`.
 
 pub mod chat;
+pub mod chat_look;
 pub mod composer;
 pub mod composer_marks;
 pub mod composer_menu;

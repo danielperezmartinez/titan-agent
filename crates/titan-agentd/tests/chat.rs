@@ -84,3 +84,40 @@ fn two_clients_opening_at_once_share_one_connection() {
         assert_eq!(client.event("chat_item")["item"]["text"], "hola");
     }
 }
+
+#[test]
+fn the_answer_of_a_question_without_waiting_goes_through_the_queue() {
+    let fake = Fake::start("t-asked");
+    let session = fake.session();
+    let mut client = fake.connect();
+    fake.answer(
+        "thread/queue/add",
+        json!({"queuedSubmission": {"id": "q1"}}),
+    );
+    client.request("chat_open", json!({"session": session}));
+    fake.push(
+        json!({"method": "item/completed", "params": {"threadId": "t-asked", "turnId": "u",
+        "item": {"type": "agentMessage", "id": "a", "text": "¿Color?", "delivery": "async",
+            "questions": [{"title": "¿Color?", "options": ["Rojo", "Azul"]}]}}}),
+    );
+    let request = client.event("chat_request")["request"].clone();
+    assert_eq!(request["id"], "asked-a", "{request}");
+    assert_eq!(request["questions"][0]["options"][1]["label"], "Azul");
+    let answered = client.request(
+        "chat_answer",
+        json!({"session": session, "request": "asked-a",
+            "answer": {"kind": "answers", "answers": {"0": "Azul"}}}),
+    );
+    assert!(answered.get("error").is_none(), "{answered}");
+    assert_eq!(
+        fake.wait_calls("thread/queue/add", 1)[0]["input"],
+        json!([{"type": "text", "text": "Azul"}])
+    );
+    assert!(fake.responses().is_empty(), "Codex made no request");
+    let again = client.request(
+        "chat_answer",
+        json!({"session": session, "request": "asked-a",
+            "answer": {"kind": "answers", "answers": {"0": "Rojo"}}}),
+    );
+    assert_eq!(again["error"]["code"], "request_gone", "{again}");
+}
