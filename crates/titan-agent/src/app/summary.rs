@@ -16,7 +16,7 @@ use titan_agent_core::time::ago;
 
 use crate::theme::{self, color, hairline};
 
-use super::widgets::{agent_pill, state_marker};
+use super::widgets::{agent_pill, state_mark};
 use super::{MainView, Pending, ProjectBody};
 
 /// An action of the summary: `[x] text` with a hairline border.
@@ -175,12 +175,7 @@ impl MainView {
                 .border_b_1()
                 .border_color(hairline())
                 .text_size(px(13.))
-                .child(
-                    div()
-                        .flex_none()
-                        .text_color(color(theme::state_color(line.state)))
-                        .child(state_marker(line.state, self.now_ms)),
-                )
+                .child(state_mark(line.state, self.now_ms))
                 .child(
                     // Fixed widths: the columns of the teams line up.
                     div()
@@ -282,12 +277,7 @@ impl MainView {
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         this.select_session(key.clone(), Some(window), cx)
                     }))
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_color(color(theme::state_color(session.state)))
-                            .child(state_marker(session.state, self.now_ms)),
-                    )
+                    .child(state_mark(session.state, self.now_ms))
                     .child(
                         div()
                             .flex_shrink(1.)
@@ -367,6 +357,7 @@ impl MainView {
                 n => format!("SESIONES · {n} vivas"),
             }))
             .children(session_rows)
+            .children(self.archived_list(root, cx))
             .when_some(self.notice.clone(), |d, (text, error)| {
                 d.child(
                     div()
@@ -376,6 +367,66 @@ impl MainView {
                         .child(text),
                 )
             })
+    }
+
+    /// The archived sessions of the project, or nothing.
+    fn archived_list(&self, root: &str, cx: &mut Context<Self>) -> Option<Div> {
+        let archived: Vec<_> = self
+            .archived
+            .iter()
+            .filter(|a| a.project_root == root)
+            .collect();
+        if archived.is_empty() {
+            return None;
+        }
+        let title = match archived.len() {
+            1 => "ARCHIVADAS · 1 sesión".to_string(),
+            n => format!("ARCHIVADAS · {n} sesiones"),
+        };
+        let rows = archived.into_iter().map(|a| {
+            let key = a.key.clone();
+            let moving = self.archiving.contains(&a.key);
+            div()
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .min_h(px(36.))
+                .border_b_1()
+                .border_color(hairline())
+                .text_size(px(13.))
+                .text_color(color(theme::MUTE))
+                .child(
+                    div()
+                        .flex_shrink(1.)
+                        .min_w(px(0.))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_ellipsis()
+                        .child(crumb_name(&a.name, &a.project).to_string()),
+                )
+                .child(agent_pill(a.agent, None, theme::agent_color(a.agent)))
+                .child(div().flex_grow_1())
+                .child(
+                    div()
+                        .flex_none()
+                        .text_size(px(12.))
+                        .child(ago(a.archived_ms, self.now_ms)),
+                )
+                .child(if moving {
+                    div()
+                        .flex_none()
+                        .text_size(px(12.))
+                        .child("recuperando…")
+                        .into_any_element()
+                } else {
+                    action(format!("restore:{key}"), "[<] recuperar", theme::BODY, None)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.restore_session(&key, cx)
+                        }))
+                        .into_any_element()
+                })
+        });
+        Some(div().child(section(title)).children(rows))
     }
 
     /// `[+] importar` (a group of «otras carpetas», or a folder picked from

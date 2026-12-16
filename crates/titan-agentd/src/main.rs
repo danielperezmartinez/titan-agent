@@ -5,6 +5,7 @@
 
 mod claude;
 mod codex;
+mod git;
 mod hook;
 mod hub;
 mod login_env;

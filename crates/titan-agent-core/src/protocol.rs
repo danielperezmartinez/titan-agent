@@ -13,6 +13,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
+use crate::archive::ArchivedSession;
 use crate::launch::LaunchSpec;
 use crate::quota::Quota;
 use crate::session::{AgentCli, Session};
@@ -104,6 +105,20 @@ pub enum Request {
     /// `busy` (a dialog waits), `unsupported` (a session of another
     /// terminal) and `rename_failed`.
     SessionRename { session: String, name: String },
+    /// Take the session out of the lists with its CLI's official way
+    /// (ADR-0021); its conversation is kept. Answered with `{}`; errors
+    /// `unknown_session`, `busy` (it works and `stop` is false),
+    /// `unsupported` (a session of another terminal), `config_error` and
+    /// `archive_failed`.
+    SessionArchive {
+        session: String,
+        /// The user knows that it works and that this stops it.
+        #[serde(default)]
+        stop: bool,
+    },
+    /// Bring an archived session back. Answered with `{}`; errors
+    /// `unknown_session` and `restore_failed`.
+    SessionRestore { session: String },
     /// Open the session's working folder in the file manager.
     OpenFolder { session: String },
     /// Launch a new session with the official CLI (ADR-0016). `token` is
@@ -391,6 +406,9 @@ pub enum Event {
         /// Why `projects.json` could not be read, if it could not.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         projects_error: Option<String>,
+        /// Sessions archived from titan-agent, newest first (ADR-0021).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        archived: Vec<ArchivedSession>,
     },
     /// Output of a terminal, in base64.
     Output { terminal: String, data: String },

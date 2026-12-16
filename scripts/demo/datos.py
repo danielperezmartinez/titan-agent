@@ -78,8 +78,15 @@ def cl_user(uuid, text):
     return cl({"type": "user", "uuid": uuid, "message": {"role": "user", "content": text}})
 
 
+# Tokens in the context of the session being written.
+CONTEXT = [0]
+
+
 def cl_assistant(uuid, model, parts):
-    return cl({"type": "assistant", "uuid": uuid, "message": {"model": model, "content": parts}})
+    return cl({"type": "assistant", "uuid": uuid, "effort": "high",
+               "message": {"model": model, "content": parts,
+                           "usage": {"input_tokens": 2, "cache_read_input_tokens": CONTEXT[0],
+                                     "cache_creation_input_tokens": 998}}})
 
 
 def cl_result(uuid, tool, text, error=False):
@@ -152,7 +159,9 @@ for short, sid, cwd, kind, status, state, name, ago, model in CLAUDE:
     agents.append(entry)
     transcript = os.path.join(HOME, ".claude", "projects", escaped(cwd), sid + ".jsonl")
     # Compact JSON: the daemon looks for `"model":"claude-…"` in the tail.
-    write(transcript, "\n".join(cl_conversation(sid, model)) + "\n")
+    CONTEXT[0] = {"d1r3c70r": 742_000, "5yncd1r3": 181_000}.get(short, 63_000)
+    mode = cl({"type": "permission-mode", "permissionMode": "auto"})
+    write(transcript, "\n".join(cl_conversation(sid, model) + [mode]) + "\n")
 write(os.path.join(DIR, "agents.json"), json.dumps(agents))
 # The inputs of Claude Code's hook: a plan and a question (scenes chat-plan and
 # chat-pregunta).
@@ -390,4 +399,21 @@ projects = [
 ]
 write(os.path.join(DIR, "config", "projects.json"),
       json.dumps({"version": 1, "projects": projects}, ensure_ascii=False))
+# What the daemon reads of git: the branch of each folder.
+for folder, branch in ((SSH, "main"), (SYNC, "feat/sincronizar-hosts"), (WEB, "feat/editor")):
+    write(os.path.join(folder, ".git", "HEAD"), f"ref: refs/heads/{branch}\n")
+# A session archived some days ago (ADR-0021), for the summary.
+old = {"id": "4rch1v4d", "sessionId": "00000000-0000-4000-8000-0000000000d9", "cwd": SSH,
+       "kind": "background", "status": "idle", "name": "titan-ssh: claves ed25519",
+       "startedAt": NOW_MS - 9 * 86_400_000}
+CONTEXT[0] = 38_000
+write(os.path.join(HOME, ".claude", "projects", escaped(SSH), old["sessionId"] + ".jsonl"), "\n".join([
+    cl_user("k1", "¿Aceptamos claves ed25519?"),
+    cl_assistant("k2", "claude-sonnet-5-5", [{"type": "text", "text": "Sí: ya se aceptan al importar."}]),
+]) + "\n")
+write(os.path.join(DIR, "removed.json"), json.dumps([old]))
+write(os.path.join(DIR, "config", "archived.json"), json.dumps({"version": 1, "sessions": [
+    {"key": "cl:" + old["sessionId"], "agent": "claude_code", "cli_id": old["id"],
+     "name": old["name"], "cwd": SSH, "project_root": SSH, "project": "titan-ssh",
+     "archived_ms": NOW_MS - 2 * 86_400_000}]}))
 print(DIR)

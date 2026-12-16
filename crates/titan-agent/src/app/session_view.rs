@@ -1,6 +1,5 @@
-//! The conversation view in its session state: the session's bar and, in
-//! 0.7.0, its embedded terminal with the detail beside it (the chat comes in
-//! 0.8.0). In a director session the bar has `[m] monitor`, which puts the
+//! The conversation view in its session state: the session's bar and its
+//! chat or its embedded terminal, with the detail beside it. In a director session the bar has `[m] monitor`, which puts the
 //! monitor of its task in place of the terminal.
 
 use gpui::{
@@ -14,7 +13,7 @@ use titan_agent_core::session::{AgentCli, Session, SessionKind};
 use crate::theme::{self, color, hairline};
 
 use super::MainView;
-use super::widgets::{marked, state_marker};
+use super::widgets::{marked, state_mark};
 
 impl MainView {
     pub(super) fn session_view(
@@ -49,13 +48,13 @@ impl MainView {
             )
             .child(
                 div()
+                    .flex()
+                    .flex_none()
+                    .gap(px(6.))
                     .text_color(color(theme::state_color(session.state)))
                     .whitespace_nowrap()
-                    .child(format!(
-                        "{} {}",
-                        state_marker(session.state, self.now_ms),
-                        session.state.label()
-                    )),
+                    .child(state_mark(session.state, self.now_ms))
+                    .child(session.state.label()),
             )
             .child(
                 div()
@@ -91,6 +90,13 @@ impl MainView {
                     cx.listener(move |this, _: &ClickEvent, _, cx| this.toggle_monitor(&key, cx)),
                 ))
             })
+            .when(!monitor && self.detail_fits(), |d| {
+                d.child(
+                    bar_button("bar-detail", "[i] detalle", self.detail_open()).on_click(
+                        cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_detail(cx)),
+                    ),
+                )
+            })
             .child({
                 let agent = session.agent;
                 bar_button(
@@ -109,12 +115,8 @@ impl MainView {
             });
         if self.body == SessionBody::Chat {
             self.ensure_chat(&session.key);
-            return div().flex().flex_col().size_full().child(bar).child(
-                div()
-                    .flex_grow_1()
-                    .min_h(px(0.))
-                    .child(self.chat_body(session, cx)),
-            );
+            let chat = self.chat_body(session, cx);
+            return self.beside_detail(bar, div().child(chat), session, cx);
         }
         if let SessionBody::Monitor { task } = self.body.clone() {
             return div().flex().flex_col().size_full().child(bar).child(
@@ -168,20 +170,29 @@ impl MainView {
             None => not_attachable(session).into_any_element(),
         };
 
+        let terminal = div()
+            .bg(color(theme::TERMINAL_BG))
+            .p(px(16.))
+            .child(terminal);
+        self.beside_detail(bar, terminal, session, cx)
+    }
+
+    /// The conversation (chat or terminal) under its bar, with the detail
+    /// of the session on its right when it is open.
+    fn beside_detail(
+        &self,
+        bar: Div,
+        conversation: Div,
+        session: &Session,
+        cx: &mut Context<Self>,
+    ) -> Div {
         div().flex().flex_col().size_full().child(bar).child(
             div()
                 .flex()
                 .flex_grow_1()
                 .min_h(px(0.))
-                .child(
-                    div()
-                        .flex_grow_1()
-                        .min_w(px(0.))
-                        .bg(color(theme::TERMINAL_BG))
-                        .p(px(16.))
-                        .child(terminal),
-                )
-                .child(self.detail(session, cx)),
+                .child(conversation.flex_grow_1().h_full().min_w(px(0.)))
+                .when(self.detail_open(), |d| d.child(self.detail(session, cx))),
         )
     }
 }

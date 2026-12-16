@@ -263,6 +263,17 @@ impl CodexClient {
             .map(|_| ())
     }
 
+    /// Takes a thread out of the lists (and the sub-agents it spawned).
+    pub fn archive(&mut self, thread: &str) -> Result<(), String> {
+        self.request("thread/archive", json!({"threadId": thread}))
+            .map(|_| ())
+    }
+
+    pub fn unarchive(&mut self, thread: &str) -> Result<(), String> {
+        self.request("thread/unarchive", json!({"threadId": thread}))
+            .map(|_| ())
+    }
+
     /// Interrupts the turn in progress of a thread, if there is one.
     pub fn interrupt(&mut self, thread: &str) -> Result<bool, String> {
         let turns = self.request("thread/turns/list", json!({"threadId": thread, "limit": 1}))?;
@@ -304,6 +315,14 @@ impl CodexClient {
     }
 
     pub fn rename(&mut self, _thread: &str, _name: &str) -> Result<(), String> {
+        Err("el daemon de Codex aún no se lee en Windows".into())
+    }
+
+    pub fn archive(&mut self, _thread: &str) -> Result<(), String> {
+        Err("el daemon de Codex aún no se lee en Windows".into())
+    }
+
+    pub fn unarchive(&mut self, _thread: &str) -> Result<(), String> {
         Err("el daemon de Codex aún no se lee en Windows".into())
     }
 

@@ -14,7 +14,7 @@
 //! `scrollbar` and `splitter` (the edge of a pane), both over `strip`, and
 //! `context_menu`, with what the tree offers in `tree_menus` and `rename`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
 use futures::StreamExt;
@@ -25,6 +25,7 @@ use gpui::{
 };
 use titan_agent::composer::Drafts;
 use titan_agent::conversation::{SessionBody, default_body};
+use titan_agent_core::archive::ArchivedSession;
 use titan_agent_core::launch::LaunchDefaults;
 use titan_agent_core::monitor::TaskId;
 use titan_agent_core::protocol::{ProjectInfo, SourceStatus, TeamTask, TerminalRef};
@@ -35,6 +36,7 @@ use crate::client::{DaemonClient, Incoming};
 use crate::terminal::TerminalView;
 use crate::theme::{self, color};
 
+mod archive;
 mod chat_blocks;
 mod chat_markdown;
 mod chat_menu;
@@ -138,6 +140,11 @@ pub struct MainView {
     /// The open context menu, and the names being changed.
     context_menu: Option<context_menu::ContextMenu>,
     renames: rename::Renames,
+    /// Archived sessions, newest first, the ones being archived or restored,
+    /// and the restored one to select once its CLI lists it.
+    archived: Vec<ArchivedSession>,
+    archiving: HashSet<String>,
+    coming_back: Option<String>,
     /// Sizes of the panes the user resized.
     panes: titan_agent::panes::PaneSizes,
     /// What the selected project shows.
@@ -215,8 +222,8 @@ impl MainView {
             }
         })
         .detach();
-        // The monitor moves (dots, lanes, spinner): redraw it often, and
-        // only while it is on screen.
+        // The monitor moves (dots, lanes, spinner) and the marker of a
+        // session that works blinks: redraw often, and only then.
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -224,7 +231,7 @@ impl MainView {
                     .await;
                 if this
                     .update(cx, |view, cx| {
-                        if view.monitor_animating() {
+                        if view.monitor_animating() || view.pulsing() {
                             view.now_ms = now_ms();
                             cx.notify();
                         }
@@ -345,6 +352,9 @@ impl MainView {
             tree_scroll: ScrollHandle::new(),
             context_menu: None,
             renames: Default::default(),
+            archived: Vec::new(),
+            archiving: HashSet::new(),
+            coming_back: None,
             panes: crate::config::load_panes(),
             project_body: ProjectBody::Summary,
             demo_body,
@@ -391,6 +401,7 @@ impl MainView {
                 self.chat_connection();
                 self.connected = false;
                 self.renames_lost();
+                self.archiving.clear();
                 self.status = Some(reason);
                 // The answer will never come: say so instead of waiting, and
                 // never send it again on our own.
@@ -549,7 +560,9 @@ impl splitter::SplitHost for MainView {
 
     fn panes_changed(&mut self) {
         if let Err(error) = crate::config::save_panes(&self.panes) {
-            self.tree_refused = Some(format!("no se ha guardado el ancho: {error}"));
+            self.tree_refused = Some(format!(
+                "no se ha guardado el tamaño de los paneles: {error}"
+            ));
         }
     }
 }

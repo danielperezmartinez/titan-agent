@@ -472,20 +472,7 @@ fn locate(home: Option<&Path>, target: &Target) -> PathBuf {
         .unwrap_or(Path::new(""))
         .join(".claude")
         .join("projects");
-    let name = format!("{}.jsonl", target.id);
-    let expected = projects
-        .join(titan_agent_core::discovery::claude_project_dir(&target.cwd))
-        .join(&name);
-    if expected.exists() {
-        return expected;
-    }
-    std::fs::read_dir(&projects)
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|dir| dir.path().join(&name))
-        .find(|path| path.exists())
-        .unwrap_or(expected)
+    crate::claude::transcript(&projects, &target.cwd, &target.id)
 }
 
 /// Files of `cwd` that git knows (tracked or not ignored) whose path holds

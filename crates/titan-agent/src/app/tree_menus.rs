@@ -5,6 +5,7 @@ use gpui::{ClipboardItem, Context, Pixels, Point};
 use titan_agent::conversation::{SessionBody, crumb_name, default_body};
 use titan_agent_core::protocol::Request;
 
+use super::archive::can_archive;
 use super::context_menu::ContextAction;
 use super::rename::can_rename;
 use super::{MainView, Pending};
@@ -79,6 +80,12 @@ impl MainView {
                     cx.write_to_clipboard(ClipboardItem::new_string(command.join(" ")));
                 },
             ));
+        }
+        if can_archive(&session) {
+            let key = session.key.clone();
+            actions.push(ContextAction::new("[a]", "archivar", move |this, _, cx| {
+                this.ask_archive(&key, at, cx);
+            }));
         }
         if session.stoppable {
             let key = session.key.clone();

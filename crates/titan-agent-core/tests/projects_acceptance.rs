@@ -32,6 +32,7 @@ fn session(key: &str, root: &str, project: &str, ts: i64) -> Session {
         dialog: false,
         stoppable: false,
         launched_here: false,
+        facts: Default::default(),
     }
 }
 fn project(root: &str, name: &str, missing: bool) -> ProjectInfo {
@@ -199,6 +200,19 @@ fn project_protocol_round_trips_and_accepts_legacy_sessions() {
                 name: "Otro nombre".into(),
             },
             json!({"method":"session_rename","params":{"session":"cl:s1","name":"Otro nombre"}}),
+        ),
+        (
+            Request::SessionArchive {
+                session: "cl:s1".into(),
+                stop: true,
+            },
+            json!({"method":"session_archive","params":{"session":"cl:s1","stop":true}}),
+        ),
+        (
+            Request::SessionRestore {
+                session: "cl:s1".into(),
+            },
+            json!({"method":"session_restore","params":{"session":"cl:s1"}}),
         ),
     ] {
         assert_eq!(serde_json::to_value(&request).unwrap(), wire);
