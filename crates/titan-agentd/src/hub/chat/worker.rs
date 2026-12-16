@@ -317,8 +317,8 @@ impl Worker {
             Command::Snapshot(reply) => {
                 let _ = reply.send(Ok(self.snapshot()));
             }
-            Command::Send(text, reply) => {
-                let _ = reply.send(self.send_message(&text).map_err(codex));
+            Command::Send(text, images, reply) => {
+                let _ = reply.send(self.send_message(&text, &images).map_err(codex));
             }
             Command::Unqueue(id, reply) => {
                 let thread = self.thread.clone();
@@ -394,10 +394,19 @@ impl Worker {
 
     /// Always through the official queue: it starts at once when the
     /// thread is free, and waits for the turn in progress otherwise.
-    fn send_message(&mut self, text: &str) -> Result<Value, String> {
+    fn send_message(&mut self, text: &str, images: &[String]) -> Result<Value, String> {
         // Without the skills, a `$skill` would go without its input.
         let skills = self.skills()?;
-        let mut input = vec![json!({"type": "text", "text": text})];
+        let mut input = Vec::new();
+        if !text.trim().is_empty() {
+            input.push(json!({"type": "text", "text": text}));
+        }
+        // Codex reads the files now and keeps the images with the message.
+        input.extend(
+            images
+                .iter()
+                .map(|path| json!({"type": "localImage", "path": path})),
+        );
         input.extend(skill_inputs(text, &skills));
         let thread = self.thread.clone();
         let added = self.request(
@@ -429,7 +438,8 @@ impl Worker {
         // its answer: it goes like any other, through the queue.
         if let Some(message) = self.chat.asked_message(request, answer) {
             let text = message.map_err(|error| ("request_gone", error))?;
-            self.send_message(&text).map_err(|error| ("codex", error))?;
+            self.send_message(&text, &[])
+                .map_err(|error| ("codex", error))?;
             self.chat.asked_answered(request);
             self.publish(ChatUpdate::State);
             return Ok(json!({}));

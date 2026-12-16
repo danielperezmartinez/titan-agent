@@ -73,7 +73,7 @@ stop() {
 # Scenes: name, description and the variables the window reads. Each scene
 # sets its own variables here, so a capture never depends on the caller's
 # shell splitting words.
-SCENES="inicio arrastrar arrastrado rueda-arbol rueda-chat barra-chat ancho menu-sesion menu-proyecto archivar archivada recuperada detalle-ancho detalle-cerrado renombrar campo-markdown campo-deshacer terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho chat-desplegado chat-claude chat-plan chat-pregunta chat-otra chat-otra-enviada chat-seleccion codex codex-desplegado codex-respuesta act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
+SCENES="inicio arrastrar arrastrado rueda-arbol rueda-chat barra-chat ancho menu-sesion menu-proyecto archivar archivada recuperada detalle-ancho detalle-cerrado renombrar campo-markdown campo-deshacer terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho chat-desplegado chat-claude chat-plan chat-pregunta chat-otra chat-otra-enviada chat-seleccion chat-imagenes chat-imagenes-enviadas nueva-imagen codex codex-desplegado codex-respuesta act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
 
 # From the header of recetas to the upper half of titan-ssh (1440x900).
 # The pause lets the sessions arrive: before, the header is elsewhere.
@@ -128,6 +128,9 @@ describe() {
     chat-estrecho) echo "chat de la aprobación en una ventana estrecha" ;;
     chat-desplegado) echo "chat de Sol con el razonamiento y el diff desplegados (markdown)" ;;
     chat-claude) echo "chat de una sesión de Claude Code libre (transcripción inventada)" ;;
+    chat-imagenes) echo "campo del chat con dos imágenes adjuntas y texto" ;;
+    chat-imagenes-enviadas) echo "las mismas imágenes, enviadas: miniaturas en el mensaje" ;;
+    nueva-imagen) echo "borrador de sesión nueva con una imagen adjunta" ;;
     chat-seleccion) echo "chat con texto seleccionado de varios bloques" ;;
     codex) echo "chat de Codex con su aspecto: turno acabado plegado, actividad y pregunta sin espera" ;;
     codex-desplegado) echo "la misma sesión de Codex con toda su actividad desplegada" ;;
@@ -203,6 +206,9 @@ scene_env() {
     codex-desplegado) scene_env codex; export TITAN_AGENT_DEMO_EXPAND=1 TITAN_AGENT_DEMO_SIZE=1440x1700 ;;
     codex-respuesta) scene_env codex; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 600 613}{up 600 613}{pause 300}En mililitros" ;;
     chat-seleccion) scene_env chat-claude; export TITAN_AGENT_DEMO_KEYS="{pause 2500}{down 440 216}{drag 440 300}{drag 560 480}{drag 440 640}{up 440 640}" ;;
+    chat-imagenes) scene_env chat-claude; export TITAN_AGENT_DEMO_IMAGES="$DIR/imagenes/ventana.png:$DIR/imagenes/movil.png" TITAN_AGENT_DEMO_KEYS="{pause 2500}El aviso tapa el botón, ¿lo subes?" ;;
+    chat-imagenes-enviadas) scene_env chat-imagenes; TITAN_AGENT_DEMO_KEYS="$TITAN_AGENT_DEMO_KEYS{pause 300}{enter}" ;;
+    nueva-imagen) scene_env nueva; export TITAN_AGENT_DEMO_IMAGES="$DIR/imagenes/ventana.png" ;;
     # The hook is sent before the window has the chat open (ui).
     chat-plan) export TITAN_AGENT_SELECT="maqueta del editor"; DEMO_HOOK=plan ;;
     chat-otra-enviada) scene_env chat-otra; TITAN_AGENT_DEMO_KEYS="$TITAN_AGENT_DEMO_KEYS{enter}" ;;

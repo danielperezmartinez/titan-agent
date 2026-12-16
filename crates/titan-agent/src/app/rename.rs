@@ -71,7 +71,7 @@ impl MainView {
                     this.blur_composer = true;
                     cx.notify();
                 }
-                ComposerEvent::Changed | ComposerEvent::MenuKey(_) => {}
+                ComposerEvent::Changed | ComposerEvent::MenuKey(_) | ComposerEvent::Attach(_) => {}
             },
         );
         let handle = field.read(cx).focus_handle(cx);

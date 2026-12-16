@@ -58,6 +58,7 @@ fn codex_tui_that_exits_at_once_is_a_failed_launch() {
         permission: "read-only".into(),
         brief: "hola".into(),
         settings: None,
+        images: Vec::new(),
     };
     for line in [
         json!({"id": 1, "method": "hello", "params": {"protocol": 1, "client": "test"}}),

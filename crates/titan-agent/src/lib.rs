@@ -11,6 +11,7 @@ pub mod demo;
 pub mod keys;
 pub mod markdown;
 pub mod panes;
+pub mod pictures;
 pub mod pulse;
 pub mod reorder;
 pub mod scrollbar;

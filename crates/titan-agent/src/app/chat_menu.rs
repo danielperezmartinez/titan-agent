@@ -29,6 +29,12 @@ impl MainView {
             return;
         };
         self.drafts.save(&key, &text);
+        let images = self.chat_composer.read(cx).attached.clone();
+        if images.is_empty() {
+            self.draft_images.remove(&key);
+        } else {
+            self.draft_images.insert(key.clone(), images);
+        }
         let trigger = composer_menu::trigger(&text, cursor);
         match &trigger {
             Some(t) if t.kind == TriggerKind::Slash && !self.menu_cache.contains_key(&key) => {

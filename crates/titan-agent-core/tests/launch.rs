@@ -20,6 +20,7 @@ fn spec(agent: AgentCli) -> LaunchSpec {
         .into(),
         brief: "  \n  Repair the example\nKeep this second line.  ".into(),
         settings: None,
+        images: Vec::new(),
     }
 }
 
@@ -206,4 +207,28 @@ fn displayed_posix_command_executes_exact_arguments_in_the_selected_folder() {
         assert!(!cwd.join("injected").exists());
     }
     std::fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn images_go_to_each_cli_in_its_own_way() {
+    let mut claude = spec(AgentCli::ClaudeCode);
+    claude.brief = "mira".into();
+    claude.images = vec!["/datos/a b.png".into()];
+    assert_eq!(claude.argv().last().unwrap(), "mira\n\n@\"/datos/a b.png\"");
+    assert_eq!(claude.session_name(), "mira");
+    let mut codex = spec(AgentCli::Codex);
+    codex.brief = "mira".into();
+    codex.images = vec!["/datos/a b.png".into(), "/datos/c.png".into()];
+    let argv = codex.argv();
+    assert_eq!(
+        argv[argv.len() - 6..],
+        [
+            "--image",
+            "/datos/a b.png",
+            "--image",
+            "/datos/c.png",
+            "--",
+            "mira"
+        ]
+    );
 }

@@ -49,6 +49,8 @@ pub fn describe(request: &Request) -> Option<String> {
         Request::ChatOpen { session } => format!("chat_open {session}"),
         Request::ChatClose { session } => format!("chat_close {session}"),
         Request::ChatSend { session, .. } => format!("chat_send {session}"),
+        Request::ImageAdd { data } => format!("image_add ({} bytes en base64)", data.len()),
+        Request::ImageGet { name } => format!("image_get {name}"),
         Request::ChatUnqueue { session, .. } => format!("chat_unqueue {session}"),
         Request::ChatInterrupt { session } => format!("chat_interrupt {session}"),
         Request::ChatAnswer {
@@ -130,6 +132,7 @@ mod tests {
                 permission: "read-only".into(),
                 brief: "private brief".into(),
                 settings: None,
+                images: Vec::new(),
             },
             command: "codex -- 'private brief'".into(),
         };

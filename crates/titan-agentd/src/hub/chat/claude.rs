@@ -18,6 +18,7 @@ use titan_agent_core::chat::codex::answer_note;
 use titan_agent_core::chat::{
     ChatAnswer, ChatItem, ChatItemKind, ChatState, ChatStatus, clip_text,
 };
+use titan_agent_core::images::with_images;
 use titan_agent_core::protocol::{ChatSendResult, ChatSnapshot, Event, SendOutcome};
 use titan_agent_core::session::{SessionKind, SessionState};
 
@@ -295,8 +296,8 @@ impl Worker {
             Command::Snapshot(reply) => {
                 let _ = reply.send(Ok(self.snapshot()));
             }
-            Command::Send(text, reply) => {
-                let _ = reply.send(self.send(&text));
+            Command::Send(text, images, reply) => {
+                let _ = reply.send(self.send(&text, &images));
             }
             Command::Unqueue(_, reply) => {
                 let _ = reply.send(unsupported(
@@ -341,8 +342,9 @@ impl Worker {
     /// session is doing: free, it starts a turn; working, Claude takes it
     /// with the next tool result, as when it is typed in the terminal;
     /// without a process, it wakes the session. Only an open dialog or
-    /// another terminal's session refuses it.
-    fn send(&mut self, text: &str) -> Result<Value, Failure> {
+    /// another terminal's session refuses it. The images go in mentions of
+    /// their files (ADR-0022).
+    fn send(&mut self, text: &str, images: &[String]) -> Result<Value, Failure> {
         self.follow();
         let trimmed = text.trim_start();
         if trimmed.starts_with('/') || trimmed.starts_with('!') {
@@ -351,6 +353,7 @@ impl Worker {
                 "los comandos / y ! se escriben en el terminal ([t])".into(),
             ));
         }
+        let text = &with_images(text, images);
         let working = match self.state.status {
             ChatStatus::Idle => false,
             ChatStatus::Working => true,
@@ -367,7 +370,7 @@ impl Worker {
         } else {
             // The same text may already be in the history: wait for one more.
             let before = self.chat.prompts(text);
-            let args = ["--resume".to_string(), self.target.id.clone(), text.into()];
+            let args = ["--resume".to_string(), self.target.id.clone(), text.clone()];
             let mut attached = Attached::start(&self.hub.config.claude, &args, &self.target.cwd)?;
             let start = Instant::now();
             let mut arrived = false;

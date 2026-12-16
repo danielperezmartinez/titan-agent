@@ -16,7 +16,14 @@ fn item(id: &str, turn: &str, kind: ChatItemKind) -> ChatItem {
 }
 
 fn user(id: &str, turn: &str) -> ChatItem {
-    item(id, turn, ChatItemKind::User { text: "haz".into() })
+    item(
+        id,
+        turn,
+        ChatItemKind::User {
+            text: "haz".into(),
+            images: Vec::new(),
+        },
+    )
 }
 
 fn agent(id: &str, turn: &str) -> ChatItem {

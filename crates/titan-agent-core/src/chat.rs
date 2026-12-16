@@ -37,7 +37,13 @@ pub struct ChatItem {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ChatItemKind {
     /// A message of the user.
-    User { text: String },
+    User {
+        text: String,
+        /// The names of its images ([`crate::images`]); empty for one that
+        /// the daemon cannot give.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<String>,
+    },
     /// Text of the agent.
     Agent { text: String },
     /// The agent's reasoning summary (shown folded).

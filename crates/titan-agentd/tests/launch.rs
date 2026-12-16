@@ -123,6 +123,7 @@ impl Fixture {
             .into(),
             brief: brief.into(),
             settings: None,
+            images: Vec::new(),
         }
     }
     fn calls(&self, agent: &str) -> usize {

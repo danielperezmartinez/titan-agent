@@ -272,3 +272,10 @@ pub fn field_hint(state: &ChatState, name: &str) -> String {
     };
     format!("escribe a {name}… · {when}")
 }
+/// The names of the images of an item ([`titan_agent_core::images`]).
+pub fn images(item: &ChatItem) -> &[String] {
+    match &item.kind {
+        ChatItemKind::User { images, .. } => images,
+        _ => &[],
+    }
+}
