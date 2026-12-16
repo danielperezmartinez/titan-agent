@@ -2,10 +2,10 @@
 Nombre: Desplazamiento, columna ajustable, menús y campo de texto
 Estado: En curso
 Resumen: 'Segunda tanda de ajustes sobre la canary: barras de desplazamiento, columna de proyectos ajustable con una pieza reutilizable, menú contextual en sesiones y proyectos con renombrar, y las funciones básicas de edición en el campo de texto. Reúne en una rama los trabajos que irán en la misma PR.'
-Decisiones: '[[ADR-0019 Renombrar sesiones por la vía de cada CLI]] y [[Barras, divisor, menú contextual y markdown en el campo]], aceptadas tras la prueba del usuario, y [[ADR-0020 Permisos y preguntas de Claude Code que esperan en el chat]], propuesta hasta que la pruebe. El usuario pide reunirlo todo sin subirlo todavía (2026-12-16).'
+Decisiones: '[[ADR-0019 Renombrar sesiones por la vía de cada CLI]] y [[Barras, divisor, menú contextual y markdown en el campo]], aceptadas tras la prueba del usuario, igual que [[ADR-0020 Permisos y preguntas de Claude Code que esperan en el chat]]. El usuario pide reunirlo todo sin subirlo todavía (2026-12-16).'
 Bloqueada: []
 Fecha de creación: 2026-12-16T18:16:25+01:00
-Última modificación: 2026-12-16T18:47:55+01:00
+Última modificación: 2026-12-16T18:50:19+01:00
 ---
 
 # Desplazamiento, columna ajustable, menús y campo de texto
@@ -45,8 +45,9 @@ Peticiones del usuario del 2026-12-16 sobre la canary. Va en la misma PR que
 - Permisos y preguntas en espera: tests del daemon, escenas `chat-plan` y
   `chat-pregunta`, y con Claude Code real una pregunta en modo auto, un permiso
   con el daemon reiniciado a mitad y otro respondido en el terminal.
-- Falta: la prueba del usuario de lo último, acordar la versión (propuesta, 0.10.0), la PR y su
-  CI.
+- El usuario responde en la canary #7 a una pregunta de Claude Code, que sale a la
+  vez en el chat y en el terminal (2026-12-16).
+- Falta: confirmar la versión (propuesta, 0.10.0) y ponerla, la PR y su CI.
 
 ## Resultado
 

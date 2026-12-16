@@ -1,14 +1,14 @@
 ---
 Nombre: Permisos y preguntas de Claude Code que esperan en el chat
 Número: 20
-Estado: Propuesta
+Estado: Aceptada
 Resumen: 'Los permisos, preguntas y planes de Claude Code esperan en el chat de su sesión aunque se esté mirando otra o la ventana esté cerrada. Llegan todos por el hook `PermissionRequest`, que corre a la vez que el diálogo del terminal: vale la primera respuesta, dé donde dé.'
 Decisión: El daemon guarda las peticiones de los hooks por sesión hasta que alguien responde, y solo se usa `PermissionRequest`.
 Consecuencias: Se puede responder en el chat o en el terminal. Una petición respondida en el terminal tarda unos segundos en irse del chat. Aprobar un plan sigue en el terminal.
 Reemplaza: []
 Reemplazada por: []
 Fecha de creación: 2026-12-16T18:36:22+01:00
-Última modificación: 2026-12-16T18:36:22+01:00
+Última modificación: 2026-12-16T18:50:19+01:00
 ---
 
 # ADR-0020 · Permisos y preguntas de Claude Code que esperan en el chat
