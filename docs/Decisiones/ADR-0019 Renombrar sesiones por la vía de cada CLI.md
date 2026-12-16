@@ -8,7 +8,7 @@ Consecuencias: El nombre es el mismo en la app y en el terminal. Un borrador a m
 Reemplaza: []
 Reemplazada por: []
 Fecha de creación: 2026-12-16T18:17:00+01:00
-Última modificación: 2026-12-16T18:36:22+01:00
+Última modificación: 2026-12-16T18:47:55+01:00
 ---
 
 # ADR-0019 · Renombrar sesiones por la vía de cada CLI
@@ -56,5 +56,4 @@ terminal. Comprobado con Claude Code 2.1.348 y sesiones de prueba:
 - Positivas: un solo nombre en todas partes.
 - Negativas / compromisos:
   - si Claude Code cambia su terminal, el renombrado en marcha puede fallar;
-  - renombrar una sesión en pausa la despierta;
-  - `thread/name/set` no se ha probado con Codex real.
+  - renombrar una sesión en pausa la despierta.

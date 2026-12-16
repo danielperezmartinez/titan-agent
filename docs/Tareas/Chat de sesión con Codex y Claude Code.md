@@ -5,7 +5,7 @@ Resumen: 'Versión 0.8.0, después de la 0.7.0 (que trae la vista «conversació
 Decisiones: 'Investigación y diseño con el usuario el 2026-11-17 (sesión «chat-sesion», lanzada desde control-3b): Codex y Claude a la vez; titan-team con cliente JSON-RPC propio (ADR-0013); rol ocupado → cola oficial; previa y decisión visual; ADR-0012 y ADR-0013 aceptadas por el usuario el mismo día; decisión visual aceptada tras revisar la previa; un solo campo de texto para «Nueva sesión» y el chat; menú `/`; diffs, permisos, preguntas y planes en el chat. Al diseñar la 0.7.0 (mismo día) el usuario decidió que el chat va en la 0.8.0, sobre la estructura de la 0.7.0. La versión se acuerda en cada PR.'
 Bloqueada: []
 Fecha de creación: 2026-11-17T23:30:00+01:00
-Última modificación: 2026-12-11T13:00:00+01:00
+Última modificación: 2026-12-16T18:47:55+01:00
 ---
 
 # Chat de sesión con Codex y Claude Code
@@ -58,6 +58,89 @@ hallazgos de la prueba manual.
      interfaz y deja un solo escritor por hilo;
   2. chat de Codex (partes 2 a 4 y 6 para Codex);
   3. chat de Claude Code (partes 2, 3, 5 y 6 para Claude).
+
+## Investigación de paridad con Codex (2026-12-16)
+
+El usuario pide investigar qué elementos del CLI y del escritorio de Codex
+se pueden llevar al chat, siguiendo las mejoras recientes para Claude Code.
+Esta sección recoge posibilidades, no un acuerdo de implementación ni un
+cambio de las decisiones aceptadas.
+
+### Alcance y evidencia
+
+- Lectura del código de `main` y de la rama local `feat/chat-y-proyectos`
+  (commit `58d8a50`), que incorpora el chat continuo, el aspecto de Claude
+  Code y la selección de texto. `main` aún no contiene esas mejoras.
+- Documentación oficial del app-server, CLI, revisiones, subagentes,
+  worktrees y trabajo prolongado; changelog hasta Codex CLI 0.178.0,
+  publicado el 2026-12-15.
+- Binario local: `codex-cli 0.175.0`. Se generaron sus esquemas JSON con y
+  sin `--experimental`, en temporales fuera del repositorio. Confirman la
+  superficie del protocolo de esa versión; no garantizan la disponibilidad
+  de una función para la cuenta, el modelo o el daemon que esté corriendo.
+- No se iniciaron turnos de inferencia ni se tocaron sesiones existentes.
+  Las posibilidades nuevas no tienen todavía prueba funcional en titan-agent.
+
+### Base que ya existe en la rama reciente
+
+El chat y su selección de texto se comparten entre agentes. El adaptador de
+Codex ya convierte mensajes, resúmenes de razonamiento, comandos, cambios de
+archivos, plan de pasos y diff de turno. Atiende permisos de comandos y
+archivos, preguntas y elicitaciones MCP. El menú descubre modelos, modos,
+perfiles de permisos y skills; ofrece compactar. Las búsquedas `@` usan
+`fuzzyFileSearch` y las skills se envían como entradas estructuradas.
+Los mensajes pasan por la cola oficial y se pueden retirar.
+
+### Ampliaciones posibles
+
+| Capacidad | Qué habría que añadir |
+| --- | --- |
+| Actividad nativa de Codex | Usar `commandActions`, estado, duración y carpeta del comando para mostrar lecturas, búsquedas y ejecución con etiquetas propias de Codex. El pintado actual usa convenciones de Claude Code para los dos agentes. |
+| Salida de comandos en vivo | Consumir `item/commandExecution/outputDelta`; hoy se recoge `aggregatedOutput` en los elementos, pero no esos deltas. Plegado, copiar salida y estado final reutilizan la vista común. |
+| Herramientas y búsquedas | Convertir `mcpToolCall`, `dynamicToolCall`, `webSearch` y `imageView`, ignorados por el adaptador actual. Mostrar herramienta, progreso, resultado y enlaces cuando los haya. |
+| Subagentes | Convertir `collabAgentToolCall` y `subAgentActivity`; mostrar relación con el hilo principal, estado y acceso al hilo. Son subagentes de Codex, independientes de los roles de titan-team. |
+| Imágenes | Ampliar el envío, hoy texto y skills, con `image`/`localImage`, y representar imágenes de entrada y elementos `imageGeneration` cuando el modelo y la cuenta los produzcan. |
+| Planificación | Además del plan de pasos, representar el elemento textual `plan` y `item/plan/delta`. Separar comentarios de progreso y respuesta final mediante `agentMessage.phase`. |
+| Contexto y uso | Consumir `thread/tokenUsage/updated`: última llamada, acumulado y `modelContextWindow`; mostrar estimación de ocupación, uso y compactaciones. La cuota de cuenta ya se consulta por `account/rateLimits/read`; no equivale al uso del hilo. |
+| Modelo y esfuerzo | Completar el selector con `supportedReasoningEfforts` y el esfuerzo efectivo; respetar lo que devuelve el catálogo para el proveedor y la cuenta. |
+| Revisión y Git | Exponer `review/start` para cambios sin commit, rama base, commit o instrucciones propias. Representar sus elementos de entrada/salida de revisión. Un panel Git con selección de archivos y comentarios por línea exige trabajo de producto adicional. |
+| Historial | Renombrar, archivar, buscar y bifurcar desde un turno. `thread/fork.lastTurnId` copia el contexto hasta ese punto; no crea por sí solo un worktree ni aísla los archivos. `thread/revert` recorta conversación, no revierte código; `thread/rollback` ya no es la API vigente. |
+| Cola | Añadir edición y reordenación con `thread/queue/update` y `thread/queue/reorder`. Mantener la regla aceptada de no dirigir el turno activo. |
+| Procesos en segundo plano | Listar y terminar procesos individuales con `thread/backgroundTerminals/list` y `terminate` (experimentales). La presencia de estos métodos no sustituye una prueba con el daemon real. |
+| Worktrees | Añadir un flujo explícito de sesión en worktree y gestión Git en el daemon. El CLI documenta `--worktree`; el flujo de Handoff del escritorio no se obtiene solo con `thread/fork`. |
+| MCP y plugins | Mostrar servidores, herramientas, conexión y autenticación por las vías oficiales. El esquema incluye metadatos de interfaces MCP, pero renderizarlas requiere un host de UI adicional. La guía actual desaconseja usar `plugin/list`, `read`, `install` y `uninstall` en clientes de producción mientras siguen en desarrollo. |
+
+### Prioridad propuesta y límites
+
+1. Actividad completa y salida en vivo; resúmenes y respuesta final bien
+   diferenciados; selector de esfuerzo; contexto y cuota en la barra inferior.
+2. Imágenes, plan textual, subagentes y revisión con panel de cambios.
+3. Historial avanzado, cola editable, procesos y sesiones en worktrees.
+
+El protocolo ya permite dirigir un turno con `turn/steer`, pero ADR-0012
+lo excluye por decisión del usuario: no se propone activarlo por defecto.
+Objetivos persistentes y automatizaciones existen en Codex, pero su adopción
+requiere diseñar su encaje con las salvaguardas de ADR-0001/0002/0012.
+La novedad `/persistent` de 0.178.0 depende del modelo y no se da por
+disponible en el binario local 0.175.0.
+
+La implementación deberá comprobar capacidades y versión del servidor real,
+mantener un respaldo legible para elementos desconocidos y distinguir métodos
+estables, experimentales y en desarrollo. No hace falta leer credenciales
+ni extraer la pantalla del TUI para estas ampliaciones.
+
+### Fuentes
+
+- [App-server oficial](https://learn.chatgpt.com/docs/app-server).
+- [CLI de Codex](https://learn.chatgpt.com/docs/codex/cli).
+- [Comandos del CLI](https://learn.chatgpt.com/docs/developer-commands?surface=cli).
+- [Revisión de código](https://learn.chatgpt.com/docs/code-review?surface=cli).
+- [Subagentes](https://learn.chatgpt.com/docs/agent-configuration/subagents).
+- [Worktrees](https://learn.chatgpt.com/docs/environments/git-worktrees).
+- [Trabajo prolongado y Persistent](https://learn.chatgpt.com/docs/long-running-work).
+- [Tareas programadas](https://learn.chatgpt.com/docs/automations).
+- [Changelog](https://learn.chatgpt.com/docs/changelog).
+- [Notas del app-server de 0.175.0](https://raw.githubusercontent.com/openai/codex/rust-v0.175.0/codex-rs/app-server/README.md).
 
 ## Parte 0. Spike con los CLI reales (antes del contrato)
 
