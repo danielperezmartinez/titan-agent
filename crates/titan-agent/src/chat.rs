@@ -87,6 +87,13 @@ pub fn agent_status_line(state: &ChatState, agent: AgentCli) -> String {
         (ChatStatus::Waiting, _) if state.requests.is_empty() => {
             "te necesita · responde en el terminal ([t])".into()
         }
+        // Asked without waiting (Codex): the turn goes on, or is over.
+        (ChatStatus::Idle, AgentCli::Codex) if !state.requests.is_empty() => {
+            "te pregunta · responde arriba o escribe".into()
+        }
+        (ChatStatus::Working, AgentCli::Codex) if !state.requests.is_empty() => {
+            "trabajando · te pregunta: la respuesta irá a la cola".into()
+        }
         (ChatStatus::ReadOnly, _) => match &state.detail {
             Some(why) => format!("solo lectura: {why}"),
             None => status_line(state).into(),

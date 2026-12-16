@@ -360,6 +360,54 @@ threads = {
                            "params": {"threadId": "th-web", "turnId": "w1", "itemId": "fc-web",
                                       "startedAtMs": 0}}},
 }
+# A Codex session with every kind of activity: a finished turn (folded) and
+# one that runs and asks without waiting (scenes codex*).
+def ran(command, out="", ms=186, code=0, actions=None):
+    return dict(cmd(command, code), aggregatedOutput=out, durationMs=ms,
+                commandActions=actions or [{"type": "unknown", "command": command}])
+
+
+PARSER = [{"type": "read", "command": "cat", "name": "parser.rs", "path": "src/parser.rs"}]
+FIND = [{"type": "search", "command": "rg", "query": "quantity", "path": "src"}]
+threads["th-codex"] = {
+    "cwd": RECETAS, "source": "cli", "active": True, "name": "cantidades con fracciones",
+    "preview": "acepta fracciones en las cantidades", "updated": NOW_S - 20, "model": "gpt-6.1-sol",
+    "ended": {"k1": {"status": "completed", "startedAt": NOW_S - 1500, "completedAt": NOW_S - 1252,
+                     "durationMs": 248_000}},
+    "started": NOW_S - 42,
+    "items": [
+        ("k1", user("Haz que las recetas acepten cantidades como «1/2 taza».")),
+        ("k1", agent("Miro primero cómo se leen hoy las cantidades.")),
+        ("k1", ran("cat src/parser.rs", "pub fn quantity(text: &str) -> Option<f64> {\n    text.parse().ok()\n}",
+                   12, 0, PARSER)),
+        ("k1", ran("rg quantity src", "src/parser.rs:1:pub fn quantity\nsrc/shop.rs:40:quantity(", 9, 0, FIND)),
+        ("k1", {"type": "webSearch", "query": "unicode vulgar fractions",
+                "action": {"type": "search", "queries": ["unicode vulgar fractions"]},
+                "results": [{"title": "Number Forms", "url": "https://example.org/number-forms"}]}),
+        ("k1", {"type": "fileChange", "changes": [{"path": "src/parser.rs", "kind": {"type": "update"},
+                "diff": "@@ -1,3 +1,6 @@\n pub fn quantity(text: &str) -> Option<f64> {\n-    text.parse().ok()\n"
+                        "+    if let Some((top, bottom)) = text.split_once('/') {\n"
+                        "+        return Some(top.parse::<f64>().ok()? / bottom.parse::<f64>().ok()?);\n"
+                        "+    }\n+    text.parse().ok()\n }"}]}),
+        ("k1", ran("cargo test parser", "running 6 tests\ntest parser::half ... ok\ntest parser::third ... ok\n"
+                   "test parser::plain ... ok\ntest parser::empty ... ok\ntest result: ok. 6 passed", 2140)),
+        ("k1", agent("Las cantidades aceptan fracciones como `1/2`.\n\n- `quantity` divide las dos partes.\n"
+                     "- Los **6 tests** del lector pasan.")),
+        ("k2", user("Ahora la lista de la compra, y que sume medias tazas.")),
+        ("k2", agent("Reviso cómo suma la lista y qué dice la guía de medidas.")),
+        ("k2", ran("cat src/shop.rs", "pub fn total() {}", 8, 0,
+                   [{"type": "read", "command": "cat", "name": "shop.rs", "path": "src/shop.rs"}])),
+        ("k2", {"type": "mcpToolCall", "server": "guia", "tool": "buscar", "arguments": {"texto": "taza"},
+                "status": "completed", "result": {"content": [{"type": "text", "text": "1 taza = 240 ml"}]}}),
+        ("k2", ran("cargo test shop", "test shop::sum_halves ... FAILED", 3300, 101)),
+        ("k2", {"type": "agentMessage", "id": "ask-demo", "delivery": "async",
+                "text": "¿Cómo muestro las sumas?",
+                "questions": [{"title": "¿Cómo muestro las sumas en la lista?",
+                               "options": ["Como fracción: 1 1/2", "Con decimales: 1,5"]}]}),
+        ("k2", {"type": "collabAgentToolCall", "tool": "spawnAgent", "status": "completed",
+                "prompt": "Busca recetas con medias tazas para los tests", "agentsStates": {}}),
+        ("k2", agent("Mientras decides, preparo la suma en mililitros.")),
+    ]}
 quota = {"rateLimits": {"limitId": "codex",
                         "primary": {"usedPercent": 22, "windowDurationMins": 300,
                                     "resetsAt": NOW_S + 3 * 3600},

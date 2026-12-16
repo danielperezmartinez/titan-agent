@@ -15,6 +15,7 @@ use gpui::{
 };
 use serde_json::json;
 use titan_agent::chat::{ChatView, agent_field_hint, agent_status_line, can_send};
+use titan_agent::chat_look::{Look, Row, look_rows};
 use titan_agent::composer_menu;
 use titan_agent::conversation::crumb_name;
 use titan_agent_core::chat::{ChatAnswer, ChatStatus};
@@ -24,7 +25,7 @@ use titan_agent_core::session::{AgentCli, Session};
 
 use crate::theme::{self, color, hairline};
 
-use super::chat_blocks::{LINE, item_block, link, working_line};
+use super::chat_blocks::{LINE, fold_line, item_block, link, working_line};
 use super::chat_menu::MenuUi;
 use super::chat_requests::{Others, menu_overlay, request_block};
 use super::chat_select::Selecting;
@@ -130,6 +131,8 @@ impl MainView {
                 // Screenshots only: every reasoning and diff unfolded.
                 if std::env::var("TITAN_AGENT_DEMO_EXPAND").as_deref() == Ok("1") {
                     chat.expanded = view.items.iter().map(|i| i.id.clone()).collect();
+                    chat.expanded
+                        .extend(titan_agent::chat_look::fold_ids(&view.items));
                 }
                 chat.view = Some(view);
                 chat.stick = true;
@@ -415,21 +418,36 @@ impl MainView {
         });
         let agent = session.agent;
         let working = view.state.status == ChatStatus::Working;
-        let rows = titan_agent::chat::rows(&view.items);
-        let ids = rows.iter().map(|at| view.items[*at].id.clone());
+        let look = Look::of(agent);
+        let now_ms = self.now_ms;
+        let rows = look_rows(look, &view.items, &view.state.requests, &expanded);
+        let ids = rows.iter().map(|row| row.id(&view.items).to_string());
         let asked = view.state.requests.iter().map(|r| r.id.clone());
         let mut painter = chat.select.painter(ids.chain(asked));
         let mut blocks: Vec<AnyElement> = rows
             .iter()
             .enumerate()
-            .map(|(row, at)| item_block(&mut painter, &view.items[*at], row, &expanded, cx))
+            .map(|(row, shown)| match shown {
+                Row::Item { at, inside } => item_block(
+                    &mut painter,
+                    look,
+                    &view.items[*at],
+                    row,
+                    *inside,
+                    &expanded,
+                    now_ms,
+                    cx,
+                ),
+                Row::Fold(fold) => fold_line(fold, row, expanded.contains(&fold.id), now_ms, cx),
+            })
             .collect();
         for (n, request) in view.state.requests.iter().enumerate() {
             painter.item(&request.id, rows.len() + n);
             blocks.push(request_block(&mut painter, request, &choices, &others, cx));
         }
         if working {
-            blocks.push(working_line(theme::agent_color(agent)));
+            let seconds = view.state.since.map(|since| now_ms / 1000 - since);
+            blocks.push(working_line(look, theme::agent_color(agent), seconds));
         }
         chat.select.painted(painter);
         // Claude Code lists it as soon as it has it.

@@ -189,7 +189,8 @@ fn codex_history_streaming_requests_and_retention_form_one_conversation() {
             command: "echo hi".into(),
             exit_code: Some(0),
             tool: None,
-            output: None
+            output: None,
+            duration_ms: None,
         }
     );
     let before = chat.items().to_vec();

@@ -125,11 +125,17 @@ impl Worker {
         socket: &std::path::Path,
     ) -> Result<Worker, String> {
         let stream = UnixStream::connect(socket).map_err(|e| format!("Codex: {e}"))?;
+        // The short wait between two looks at the commands is only for
+        // after the handshake, which fails if it is not answered in time.
         stream
-            .set_read_timeout(Some(Duration::from_millis(10)))
+            .set_read_timeout(Some(REQUEST_LIMIT))
             .map_err(|e| e.to_string())?;
         let (socket, _) = tungstenite::client::client("ws://localhost/", stream)
             .map_err(|e| format!("handshake con Codex: {e}"))?;
+        socket
+            .get_ref()
+            .set_read_timeout(Some(Duration::from_millis(10)))
+            .map_err(|e| e.to_string())?;
         let mut worker = Worker {
             chat: CodexChat::new(&session, &thread),
             hub,
@@ -173,11 +179,12 @@ impl Worker {
                     .filter(|t| t.get("status").and_then(Value::as_str) == Some("inProgress"))
             {
                 worker.chat.apply(&json!({"method": "turn/started",
-                    "params": {"threadId": thread, "turn": {"id": turn.get("id")}}}));
+                    "params": {"threadId": thread, "turn": {"id": turn.get("id"), "startedAt": turn.get("startedAt")}}}));
             }
         }
         let queue = worker.request("thread/queue/list", json!({"threadId": thread}))?;
         worker.chat.set_queue(&queue);
+        worker.chat.settle_asked();
         Ok(worker)
     }
 
@@ -409,6 +416,15 @@ impl Worker {
     }
 
     fn answer(&mut self, request: &str, answer: &ChatAnswer) -> Result<Value, Failure> {
+        // A question asked without waiting takes the user's next message as
+        // its answer: it goes like any other, through the queue.
+        if let Some(message) = self.chat.asked_message(request, answer) {
+            let text = message.map_err(|error| ("request_gone", error))?;
+            self.send_message(&text).map_err(|error| ("codex", error))?;
+            self.chat.asked_answered(request);
+            self.publish(ChatUpdate::State);
+            return Ok(json!({}));
+        }
         let (rpc, result, note) = self
             .chat
             .answer(request, answer)

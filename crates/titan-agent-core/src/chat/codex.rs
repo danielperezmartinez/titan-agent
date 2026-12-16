@@ -8,10 +8,17 @@ use std::collections::BTreeMap;
 use serde_json::{Value, json};
 
 use super::{
-    CHAT_ITEMS, ChatAnswer, ChatItem, ChatItemKind, ChatRequest, ChatState, ChatStatus, MenuAction,
-    MenuEntry, PlanStatus, PlanStep, Question, QuestionOption, QueuedMessage, RequestKind,
-    clip_output, clip_text,
+    CHAT_ITEMS, ChatAnswer, ChatItem, ChatItemKind, ChatRequest, ChatState, ChatStatus, PlanStatus,
+    PlanStep, Question, QuestionOption, QueuedMessage, RequestKind, clip_output, clip_text,
 };
+
+mod activity;
+mod menu;
+
+pub use menu::{codex_menu, skill_inputs};
+
+/// Prefix of the id of the request made from an item's questions.
+pub const ASKED: &str = "asked-";
 
 /// What one message changed, for the daemon to send on.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -63,8 +70,22 @@ fn item_kind(item: &Value) -> Option<ChatItemKind> {
         "userMessage" => ChatItemKind::User {
             text: clip_text(&texts(item.get("content"))),
         },
-        "agentMessage" => ChatItemKind::Agent {
-            text: clip_text(&text_of(item.get("text"))),
+        "agentMessage" => match async_questions(item) {
+            Some(questions) => ChatItemKind::Asked { questions },
+            None => ChatItemKind::Agent {
+                text: clip_text(&text_of(item.get("text"))),
+            },
+        },
+        // The plan to approve, written; its steps come with the turn.
+        "plan" => ChatItemKind::Agent {
+            text: clip_text(&format!(
+                "**Plan propuesto**\n\n{}",
+                item.get("text")?.as_str()?
+            )),
+        },
+        // What the review says.
+        "exitedReviewMode" => ChatItemKind::Agent {
+            text: clip_text(&text_of(item.get("review"))),
         },
         "reasoning" => ChatItemKind::Reasoning {
             text: clip_text(
@@ -78,16 +99,20 @@ fn item_kind(item: &Value) -> Option<ChatItemKind> {
                     .join("\n"),
             ),
         },
-        "commandExecution" => ChatItemKind::Command {
-            command: clip_text(unwrap_shell(
-                item.get("command").and_then(Value::as_str).unwrap_or(""),
-            )),
-            exit_code: item.get("exitCode").and_then(Value::as_i64),
-            tool: None,
-            output: item
-                .get("aggregatedOutput")
-                .and_then(Value::as_str)
-                .and_then(clip_output),
+        "commandExecution" => match activity::explored(item) {
+            Some(kind) => kind,
+            None => ChatItemKind::Command {
+                command: clip_text(unwrap_shell(
+                    item.get("command").and_then(Value::as_str).unwrap_or(""),
+                )),
+                exit_code: item.get("exitCode").and_then(Value::as_i64),
+                tool: None,
+                output: item
+                    .get("aggregatedOutput")
+                    .and_then(Value::as_str)
+                    .and_then(clip_output),
+                duration_ms: item.get("durationMs").and_then(Value::as_u64),
+            },
         },
         "fileChange" => {
             let changes = item.get("changes").and_then(Value::as_array);
@@ -104,7 +129,64 @@ fn item_kind(item: &Value) -> Option<ChatItemKind> {
                 diff: clip_text(&field("diff").join("\n")),
             }
         }
-        _ => return None,
+        _ => return activity::activity(item),
+    })
+}
+
+/// The questions an agent message carries, if it asks without waiting.
+fn async_questions(item: &Value) -> Option<Vec<Question>> {
+    let questions: Vec<Question> = item
+        .get("questions")?
+        .as_array()?
+        .iter()
+        .enumerate()
+        .map(|(n, q)| Question {
+            id: n.to_string(),
+            header: String::new(),
+            question: text_of(q.get("title")),
+            options: q
+                .get("options")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+                .filter_map(Value::as_str)
+                .map(|label| QuestionOption {
+                    label: label.to_string(),
+                    description: String::new(),
+                })
+                .collect(),
+            // Codex always takes the user's own words.
+            other: true,
+        })
+        .collect();
+    (!questions.is_empty()).then_some(questions)
+}
+
+/// How a turn ended, if Codex says anything of it.
+fn turn_end(turn: &Value) -> Option<ChatItem> {
+    let duration_ms = turn.get("durationMs").and_then(Value::as_u64);
+    let at = turn.get("completedAt").and_then(Value::as_i64);
+    let error = match turn.get("status").and_then(Value::as_str) {
+        Some("inProgress") => return None,
+        Some("interrupted") => Some("interrumpido".to_string()),
+        _ => turn
+            .pointer("/error/message")
+            .and_then(Value::as_str)
+            .map(clip_text),
+    };
+    if duration_ms.is_none() && at.is_none() && error.is_none() {
+        return None;
+    }
+    let turn = text_of(turn.get("id"));
+    Some(ChatItem {
+        id: format!("end-{turn}"),
+        turn,
+        done: true,
+        kind: ChatItemKind::TurnEnd {
+            duration_ms,
+            at,
+            error,
+        },
     })
 }
 
@@ -162,8 +244,22 @@ impl CodexChat {
                     });
                 }
             }
+            self.items.extend(turn_end(turn));
         }
         self.trim();
+        self.drop_asked();
+        // Those the user has not written after.
+        let last = self
+            .items
+            .iter()
+            .rposition(|item| matches!(item.kind, ChatItemKind::User { .. }))
+            .map_or(0, |at| at + 1);
+        let asked: Vec<ChatRequest> = self.items[last..]
+            .iter()
+            .filter_map(asked_request)
+            .collect();
+        self.state.requests.extend(asked);
+        self.restate();
     }
 
     /// The thread's `status` object (`{"type": "idle" | "active" | …}`) of
@@ -175,6 +271,7 @@ impl CodexChat {
             }
         } else {
             self.active_turn = None;
+            self.state.since = None;
         }
         self.restate();
     }
@@ -191,6 +288,43 @@ impl CodexChat {
                 text: texts(entry.get("input")),
             })
             .collect();
+    }
+
+    /// The user already wrote something that waits in the queue when the
+    /// chat opens: what was asked before is answered.
+    pub fn settle_asked(&mut self) {
+        if !self.state.queue.is_empty() {
+            self.drop_asked();
+        }
+    }
+
+    /// The message that answers a question asked without waiting, or `None`
+    /// when `request` is not one (it has a JSON-RPC answer: [`Self::answer`]).
+    /// The request stays until [`Self::asked_answered`].
+    pub fn asked_message(
+        &self,
+        request: &str,
+        answer: &ChatAnswer,
+    ) -> Option<Result<String, String>> {
+        request.strip_prefix(ASKED)?;
+        let waiting = self.state.requests.iter().find(|r| r.id == request);
+        Some(match (waiting.map(|r| &r.kind), answer) {
+            (Some(RequestKind::Question { questions }), ChatAnswer::Answers { answers }) => {
+                asked_text(questions, answers)
+            }
+            (None, _) => Err(format!("la petición {request} ya no espera")),
+            _ => Err("esa respuesta no encaja con la petición".into()),
+        })
+    }
+
+    /// The answer of `request` was sent: it no longer waits.
+    pub fn asked_answered(&mut self, request: &str) {
+        self.take_request(request);
+        self.restate();
+    }
+
+    fn drop_asked(&mut self) {
+        self.state.requests.retain(|r| !r.id.starts_with(ASKED));
     }
 
     /// One message from the app-server: a notification or a request of the
@@ -223,10 +357,23 @@ impl CodexChat {
                             done: method == "item/completed",
                             kind,
                         };
-                        updates.push(ChatUpdate::Item(self.put(item)));
+                        let known = self.items.iter().any(|old| old.id == item.id && old.done);
+                        let item = self.put(item);
+                        // Whatever the user writes answers what was asked.
+                        if matches!(item.kind, ChatItemKind::User { .. }) {
+                            self.drop_asked();
+                        }
+                        let request = asked_request(&item).filter(|_| item.done && !known);
+                        updates.push(ChatUpdate::Item(item));
+                        if let Some(request) = request {
+                            self.state.requests.push(request.clone());
+                            updates.push(ChatUpdate::Request(request));
+                        }
                     }
                 }
-                "item/agentMessage/delta" | "item/reasoning/summaryTextDelta" => {
+                "item/agentMessage/delta"
+                | "item/plan/delta"
+                | "item/reasoning/summaryTextDelta" => {
                     let id = text_of(params.get("itemId"));
                     let delta = text_of(params.get("delta"));
                     if let Some(item) = self.items.iter_mut().find(|item| item.id == id) {
@@ -268,10 +415,12 @@ impl CodexChat {
                 }
                 "turn/started" => {
                     self.active_turn = Some(text_of(params.pointer("/turn/id")));
+                    self.state.since = params.pointer("/turn/startedAt").and_then(Value::as_i64);
                 }
                 "turn/completed" => {
                     let turn = text_of(params.pointer("/turn/id"));
                     self.active_turn = None;
+                    self.state.since = None;
                     if let Some(index) = self.turn_diffs.iter().position(|(t, _)| *t == turn) {
                         let (_, diff) = self.turn_diffs.remove(index);
                         let item = ChatItem {
@@ -283,6 +432,9 @@ impl CodexChat {
                             },
                         };
                         updates.push(ChatUpdate::Item(self.put(item)));
+                    }
+                    if let Some(end) = params.get("turn").and_then(turn_end) {
+                        updates.push(ChatUpdate::Item(self.put(end)));
                     }
                 }
                 "thread/status/changed" => {
@@ -398,7 +550,9 @@ impl CodexChat {
         ) {
             return;
         }
-        self.state.status = if !self.state.requests.is_empty() {
+        // What was asked without waiting does not stop anything.
+        let stops = |r: &ChatRequest| !r.id.starts_with(ASKED);
+        self.state.status = if self.state.requests.iter().any(stops) {
             ChatStatus::Waiting
         } else if self.active_turn.is_some() {
             ChatStatus::Working
@@ -476,6 +630,44 @@ impl CodexChat {
     }
 }
 
+/// The request of an item that asks without waiting.
+fn asked_request(item: &ChatItem) -> Option<ChatRequest> {
+    let ChatItemKind::Asked { questions } = &item.kind else {
+        return None;
+    };
+    Some(ChatRequest {
+        id: format!("{ASKED}{}", item.id),
+        turn: item.turn.clone(),
+        kind: RequestKind::Question {
+            questions: questions.clone(),
+        },
+    })
+}
+
+/// The answers as the user's message: the answer itself or, with several
+/// questions, each one after its question.
+fn asked_text(
+    questions: &[Question],
+    answers: &BTreeMap<String, String>,
+) -> Result<String, String> {
+    let given: Vec<(&str, &str)> = questions
+        .iter()
+        .filter_map(|q| Some((q.question.as_str(), answers.get(&q.id)?.trim())))
+        .filter(|(_, answer)| !answer.is_empty())
+        .collect();
+    if given.len() != questions.len() {
+        return Err("falta alguna respuesta".into());
+    }
+    Ok(match given[..] {
+        [(_, answer)] => answer.to_string(),
+        _ => given
+            .iter()
+            .map(|(question, answer)| format!("{question}\n{answer}"))
+            .collect::<Vec<_>>()
+            .join("\n\n"),
+    })
+}
+
 /// The JSON-RPC result Codex expects for `answer` to a request of `kind`.
 /// Errors when the answer does not fit (e.g. `answers` to a command).
 pub fn codex_answer(kind: &RequestKind, answer: &ChatAnswer) -> Result<Value, String> {
@@ -519,130 +711,6 @@ pub fn answer_note(answer: &ChatAnswer) -> String {
         ChatAnswer::Terminal => "en el terminal".to_string(),
     };
     format!("respondiste «{said}»")
-}
-
-fn data(result: &Value) -> impl Iterator<Item = &Value> {
-    result
-        .get("data")
-        .and_then(Value::as_array)
-        .into_iter()
-        .flatten()
-}
-
-fn command(
-    label: String,
-    description: String,
-    group: &str,
-    name: &str,
-    args: &[(&str, &str)],
-) -> MenuEntry {
-    MenuEntry {
-        label,
-        description,
-        group: group.to_string(),
-        action: MenuAction::Command {
-            command: name.to_string(),
-            args: args
-                .iter()
-                .map(|(k, v)| (k.to_string(), v.to_string()))
-                .collect::<BTreeMap<_, _>>(),
-        },
-    }
-}
-
-/// The `/` menu of a Codex session from the results of `model/list`,
-/// `collaborationMode/list`, `permissionProfile/list` and `skills/list`.
-pub fn codex_menu(
-    models: &Value,
-    modes: &Value,
-    profiles: &Value,
-    skills: &Value,
-) -> Vec<MenuEntry> {
-    let mut entries = vec![command(
-        "/compact".into(),
-        "resumir la conversación".into(),
-        "comandos",
-        "compact",
-        &[],
-    )];
-    for mode in data(modes) {
-        let id = text_of(mode.get("mode"));
-        entries.push(command(
-            format!("/{id}"),
-            text_of(mode.get("name")),
-            "modos",
-            "mode",
-            &[("mode", &id)],
-        ));
-    }
-    for model in data(models).filter(|m| m.get("hidden") != Some(&Value::Bool(true))) {
-        let id = text_of(model.get("id"));
-        entries.push(command(
-            format!("/model {id}"),
-            text_of(model.get("displayName")),
-            "modelos",
-            "model",
-            &[("model", &id)],
-        ));
-    }
-    for profile in data(profiles).filter(|p| p.get("allowed") != Some(&Value::Bool(false))) {
-        let id = text_of(profile.get("id"));
-        entries.push(command(
-            format!("/permisos {}", id.trim_start_matches(':')),
-            String::new(),
-            "permisos",
-            "permissions",
-            &[("profile", &id)],
-        ));
-    }
-    let mut seen = Vec::new();
-    for skill in skill_list(skills) {
-        let name = text_of(skill.get("name"));
-        if name.is_empty() || seen.contains(&name) {
-            continue;
-        }
-        seen.push(name.clone());
-        entries.push(MenuEntry {
-            label: format!("${name}"),
-            description: text_of(skill.get("description")),
-            group: "skills".into(),
-            action: MenuAction::Insert {
-                text: format!("${name} "),
-            },
-        });
-    }
-    entries
-}
-
-fn skill_list(skills: &Value) -> impl Iterator<Item = &Value> {
-    data(skills).flat_map(|entry| {
-        entry
-            .get("skills")
-            .and_then(Value::as_array)
-            .into_iter()
-            .flatten()
-    })
-}
-
-/// The `skill` input elements for the `$<name>` words of `text` that name
-/// a skill of a `skills/list` result: `{"type": "skill", "name", "path"}`,
-/// once per skill, in the order they appear.
-pub fn skill_inputs(text: &str, skills: &Value) -> Vec<Value> {
-    let mut inputs: Vec<Value> = Vec::new();
-    for word in text.split_whitespace() {
-        let Some(name) = word.strip_prefix('$') else {
-            continue;
-        };
-        if inputs.iter().any(|input| input["name"] == name) {
-            continue;
-        }
-        if let Some(skill) =
-            skill_list(skills).find(|s| s.get("name").and_then(Value::as_str) == Some(name))
-        {
-            inputs.push(json!({"type": "skill", "name": name, "path": text_of(skill.get("path"))}));
-        }
-    }
-    inputs
 }
 
 /// `/usr/bin/bash -lc 'cargo test'` → `cargo test`.

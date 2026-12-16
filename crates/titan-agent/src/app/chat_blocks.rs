@@ -1,8 +1,9 @@
-//! The blocks of a conversation, with the look of Claude Code in its
-//! terminal (docs/Decisiones visuales/Conversación con el aspecto de Claude
-//! Code.md): an empty line between blocks, the user's messages on a band
-//! after a `❯`, the agent's text and its tools after a `●`, and what a tool
-//! gives under a `⎿`, folded to a few lines. Painting only; every text goes
+//! The blocks of a conversation, each session with the look of its CLI in
+//! its terminal (docs/Decisiones visuales/Conversación con el aspecto de
+//! cada CLI.md; the marks are in `titan_agent::chat_look`): an empty line
+//! between blocks, the user's messages on a band, the agent's text and its
+//! tools after a mark, and what a tool gives under it, folded to a few
+//! lines. Painting only; every text goes
 //! through the [`Painter`], so it can be selected.
 
 use std::collections::HashSet;
@@ -12,6 +13,7 @@ use gpui::{
     StyledText, Window, div, prelude::*, px,
 };
 use titan_agent::chat::{DiffLine, command_title, diff_body, plan_marker, preview};
+use titan_agent::chat_look::{Fold, Look, took, took_exact};
 use titan_agent_core::chat::{ChatItem, ChatItemKind, PlanStatus};
 
 use crate::theme::{self, color};
@@ -90,19 +92,19 @@ fn marked(marker: &'static str, tone: u32, body: impl IntoElement) -> Div {
         .child(div().flex_1().min_w(px(0.)).child(body))
 }
 
-/// What hangs from the line above, after a `⎿`.
-fn hanging(body: impl IntoElement) -> Div {
+/// What hangs from the line above, after the mark of `look`.
+fn hanging(look: &Look, body: impl IntoElement) -> Div {
     div()
         .pl(px(GUTTER))
         .text_color(color(theme::MUTE))
-        .child(marked("⎿", theme::STONE, body))
+        .child(marked(look.output, theme::STONE, body))
 }
 
 /// `Name(what)` with the name in bold.
-fn titled(painter: &mut Painter, name: String, what: &str) -> StyledText {
+fn titled(painter: &mut Painter, look: &Look, name: String, what: &str) -> StyledText {
     let end = name.len();
     painter.text(
-        "● ",
+        &format!("{} ", look.agent),
         name + what,
         vec![(
             0..end,
@@ -115,22 +117,79 @@ fn titled(painter: &mut Painter, name: String, what: &str) -> StyledText {
     )
 }
 
-/// The agent's activity while it works, at the end of the conversation.
-pub(super) fn working_line(tone: u32) -> AnyElement {
+/// The agent's activity while it works, at the end of the conversation;
+/// `seconds`: since the turn started, if it is known.
+pub(super) fn working_line(look: &Look, tone: u32, seconds: Option<i64>) -> AnyElement {
+    let text = match seconds {
+        Some(seconds) => format!(
+            "{} ({})",
+            look.working_text,
+            took(seconds.max(0) as u64 * 1000)
+        ),
+        None => look.working_text.to_string(),
+    };
     div()
         .px(px(16.))
         .mt(px(LINE))
         .text_color(color(tone))
-        .child(marked("✻", tone, "trabajando…"))
+        .child(marked(look.working, tone, text))
         .into_any_element()
 }
 
-/// One item of the conversation, the one in `row`.
+/// The line of a stretch of activity that is folded, or its way back.
+pub(super) fn fold_line(
+    fold: &Fold,
+    row: usize,
+    open: bool,
+    now_ms: i64,
+    cx: &mut Context<MainView>,
+) -> AnyElement {
+    let id = fold.id.clone();
+    let when = fold
+        .at
+        .map(|at| format!(" · {}", titan_agent_core::time::ago(at * 1000, now_ms)))
+        .unwrap_or_default();
+    div()
+        .px(px(16.))
+        .when(row > 0, |d| d.mt(px(LINE)))
+        .child(
+            marked(
+                if open { "▾" } else { "▸" },
+                theme::MUTE,
+                div()
+                    .overflow_hidden()
+                    .text_ellipsis()
+                    .whitespace_nowrap()
+                    .child(format!("{}{when}", fold.title)),
+            )
+            .id(SharedString::from(fold.id.clone()))
+            .text_color(color(theme::MUTE))
+            .cursor_pointer()
+            .hover(|d| d.text_color(color(theme::BODY)))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                if let Some(chat) = this.chat.as_mut() {
+                    if !chat.expanded.remove(&id) {
+                        chat.expanded.insert(id.clone());
+                    }
+                    chat.select.clear();
+                }
+                cx.notify();
+            })),
+        )
+        .into_any_element()
+}
+
+/// One item of the conversation, the one in `row`; `inside`: of an open
+/// fold.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn item_block(
     painter: &mut Painter,
+    look: &Look,
     item: &ChatItem,
     row: usize,
+    inside: bool,
     expanded: &HashSet<String>,
+    now_ms: i64,
     cx: &mut Context<MainView>,
 ) -> AnyElement {
     painter.item(&item.id, row);
@@ -161,7 +220,10 @@ pub(super) fn item_block(
                 .on_click(cx.listener(toggle.clone()))
         })
     };
-    let frame = div().px(px(16.)).when(row > 0, |d| d.mt(px(LINE)));
+    let frame = div()
+        .px(px(16.))
+        .when(inside, |d| d.pl(px(16. + GUTTER)))
+        .when(row > 0, |d| d.mt(px(LINE)));
     match &item.kind {
         ChatItemKind::User { text } => frame
             .child(
@@ -173,9 +235,13 @@ pub(super) fn item_block(
                     .bg(color(theme::SURFACE))
                     .text_color(color(theme::INK))
                     .child(marked(
-                        "❯",
+                        look.user,
                         theme::MUTE,
-                        painter.text("❯ ", text.trim_end().to_string(), Vec::new()),
+                        painter.text(
+                            &format!("{} ", look.user),
+                            text.trim_end().to_string(),
+                            Vec::new(),
+                        ),
                     )),
             )
             .into_any_element(),
@@ -186,13 +252,13 @@ pub(super) fn item_block(
                 markdown_text(painter, text.trim())
             };
             frame
-                .child(marked("●", theme::INK, body))
+                .child(marked(look.agent, theme::INK, body))
                 .into_any_element()
         }
         ChatItemKind::Reasoning { text } => frame
             .text_color(color(theme::MUTE))
             .child(marked(
-                "✻",
+                look.thinking,
                 theme::MUTE,
                 div()
                     .id(row_id.clone())
@@ -212,11 +278,131 @@ pub(super) fn item_block(
                 )))
             })
             .into_any_element(),
+        // Codex writes a command as in a shell: `$ order`, what it printed
+        // and how it ended.
+        ChatItemKind::Command {
+            command,
+            exit_code,
+            tool: None,
+            output,
+            duration_ms,
+        } if look.shell => {
+            let (title, title_hidden) = preview(command, 2, open);
+            let (shown, hidden) = preview(output.as_deref().unwrap_or(""), OUTPUT_LINES, open);
+            let time = duration_ms
+                .map(|ms| format!(" • {}", took_exact(ms)))
+                .unwrap_or_default();
+            let (tone, end) = match exit_code {
+                Some(0) => (theme::SUCCESS, format!("✓{time}")),
+                Some(code) => (theme::DANGER, format!("✗ código {code}{time}")),
+                None if item.done => (theme::MUTE, format!("sin terminar{time}")),
+                None => (theme::MUTE, "en curso…".to_string()),
+            };
+            frame
+                .text_color(color(theme::INK))
+                .child(marked(
+                    "$",
+                    theme::MUTE,
+                    painter.text("$ ", title, Vec::new()),
+                ))
+                .child(hanging(
+                    look,
+                    div()
+                        .when(!shown.is_empty(), |d| {
+                            d.child(painter.text("", shown, Vec::new()))
+                        })
+                        .children(fold(hidden + title_hidden, cx))
+                        .child(div().text_color(color(tone)).child(end)),
+                ))
+                .into_any_element()
+        }
+        ChatItemKind::Activity {
+            label,
+            what,
+            output,
+            failed,
+        } => {
+            let (what, what_hidden) = preview(what, 2, open);
+            let lines = output.as_deref().map_or(0, |o| o.lines().count());
+            let title = titled(painter, look, label.clone(), &format!(" {what}"));
+            let tone = match (failed, item.done) {
+                (true, _) => theme::DANGER,
+                (_, false) => theme::MUTE,
+                _ => theme::INK,
+            };
+            // What it gave says little until it is asked for, or it failed.
+            let shown = output.clone().filter(|_| open || *failed);
+            let hidden = if shown.is_some() { 0 } else { lines };
+            let more = fold(hidden + what_hidden, cx).filter(|_| lines + what_hidden > 0);
+            let body = (shown.is_some() || more.is_some()).then(|| {
+                hanging(
+                    look,
+                    div()
+                        .when(*failed, |d| d.text_color(color(theme::DANGER)))
+                        .children(shown.map(|text| painter.text("", text, Vec::new())))
+                        .children(more),
+                )
+            });
+            frame
+                .text_color(color(theme::BODY))
+                .child(marked(look.agent, tone, title))
+                .children(body)
+                .into_any_element()
+        }
+        ChatItemKind::Asked { questions } => {
+            let mut block = frame.flex().flex_col().gap(px(4.));
+            for question in questions {
+                let title = question.question.clone();
+                let bold = HighlightStyle {
+                    font_weight: Some(FontWeight::BOLD),
+                    ..HighlightStyle::default()
+                };
+                let marks = vec![(0..title.len(), bold)];
+                block = block.child(
+                    marked("?", theme::ACCENT, painter.text("? ", title, marks))
+                        .text_color(color(theme::INK)),
+                );
+                for option in &question.options {
+                    block = block.child(div().pl(px(GUTTER)).text_color(color(theme::BODY)).child(
+                        marked(
+                            "•",
+                            theme::MUTE,
+                            painter.text("  • ", option.label.clone(), Vec::new()),
+                        ),
+                    ));
+                }
+            }
+            block.into_any_element()
+        }
+        ChatItemKind::TurnEnd {
+            duration_ms,
+            at,
+            error,
+        } => {
+            let mut parts: Vec<String> = Vec::new();
+            parts.extend(error.clone());
+            parts.extend(duration_ms.map(|ms| format!("trabajó {}", took(ms))));
+            parts.extend(at.map(|at| titan_agent_core::time::ago(at * 1000, now_ms)));
+            let tone = if error.is_some() {
+                theme::DANGER
+            } else {
+                theme::MUTE
+            };
+            frame
+                .text_color(color(tone))
+                .child(
+                    div()
+                        .pl(px(GUTTER))
+                        .child(painter.text("", parts.join(" · "), Vec::new())),
+                )
+                .into_any_element()
+        }
         ChatItemKind::Command {
             command,
             exit_code,
             tool,
             output,
+            ..
         } => {
             let tone = match exit_code {
                 Some(0) => theme::SUCCESS,
@@ -225,7 +411,7 @@ pub(super) fn item_block(
             };
             let (name, what) = command_title(command, tool.as_deref(), open);
             let (_, title_hidden) = preview(command, 2, open);
-            let title = titled(painter, name, &what);
+            let title = titled(painter, look, name, &what);
             let (shown, hidden) = preview(output.as_deref().unwrap_or(""), OUTPUT_LINES, open);
             // Claude Code only says whether it failed, not the code.
             let failed = exit_code.filter(|code| *code != 0 && tool.is_none());
@@ -246,27 +432,33 @@ pub(super) fn item_block(
                 .children(fold(hidden + title_hidden, cx));
             frame
                 .text_color(color(theme::BODY))
-                .child(marked("●", tone, title))
-                .child(hanging(body))
+                .child(marked(look.agent, tone, title))
+                .child(hanging(look, body))
                 .into_any_element()
         }
         ChatItemKind::FileChange { paths, diff } => {
-            let title = titled(painter, "Edita".into(), &format!("({})", paths.join(", ")));
-            let body = change(painter, diff, open, |hidden| fold(hidden, cx));
+            let title = titled(
+                painter,
+                look,
+                look.edits.into(),
+                &look.edited(&paths.join(", ")),
+            );
+            let body = change(painter, look, diff, open, |hidden| fold(hidden, cx));
             frame
                 .text_color(color(theme::BODY))
-                .child(marked("●", theme::SUCCESS, title))
+                .child(marked(look.agent, theme::SUCCESS, title))
                 .children(body)
                 .into_any_element()
         }
         ChatItemKind::TurnDiff { diff } => {
-            let title = titled(painter, "Cambios del turno".into(), "");
+            let title = titled(painter, look, "Cambios del turno".into(), "");
             // The edits above already show it: only how much, until opened.
             let (_, added, removed) = diff_body(diff);
             let body = if open {
-                change(painter, diff, true, |hidden| fold(hidden, cx))
+                change(painter, look, diff, true, |hidden| fold(hidden, cx))
             } else {
                 Some(hanging(
+                    look,
                     div()
                         .flex()
                         .gap(px(8.))
@@ -275,12 +467,12 @@ pub(super) fn item_block(
                 ))
             };
             frame
-                .child(marked("●", theme::SUCCESS, title))
+                .child(marked(look.agent, theme::SUCCESS, title))
                 .children(body)
                 .into_any_element()
         }
         ChatItemKind::Plan { steps } => {
-            let title = titled(painter, "Plan".into(), "");
+            let title = titled(painter, look, "Plan".into(), "");
             let steps: Vec<Div> = steps
                 .iter()
                 .map(|step| {
@@ -306,8 +498,8 @@ pub(super) fn item_block(
                 })
                 .collect();
             frame
-                .child(marked("●", theme::INK, title))
-                .child(hanging(div().children(steps)))
+                .child(marked(look.agent, theme::INK, title))
+                .child(hanging(look, div().children(steps)))
                 .into_any_element()
         }
         ChatItemKind::Note { text } => {
@@ -317,7 +509,7 @@ pub(super) fn item_block(
                 .children(fold(hidden, cx));
             frame
                 .text_color(color(theme::MUTE))
-                .child(marked("●", theme::STONE, body))
+                .child(marked(look.agent, theme::STONE, body))
                 .into_any_element()
         }
     }
@@ -326,6 +518,7 @@ pub(super) fn item_block(
 /// How much a change adds and removes, and its diff.
 fn change(
     painter: &mut Painter,
+    look: &Look,
     diff: &str,
     open: bool,
     fold: impl FnOnce(usize) -> Option<Stateful<Div>>,
@@ -339,6 +532,7 @@ fn change(
     // Opened, the way back only when there was something folded.
     let long = diff_body(diff).0.len() > DIFF_LINES + 1;
     Some(hanging(
+        look,
         div()
             .child(format!("+{added} -{removed}"))
             .child(text)

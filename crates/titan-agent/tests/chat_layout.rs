@@ -38,6 +38,7 @@ fn command(id: &str) -> ChatItem {
             exit_code: Some(0),
             tool: None,
             output: None,
+            duration_ms: None,
         },
     )
 }

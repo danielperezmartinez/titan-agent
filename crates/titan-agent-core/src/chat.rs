@@ -53,6 +53,33 @@ pub enum ChatItemKind {
         tool: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         output: Option<String>,
+        /// How long it ran, if the CLI says it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<u64>,
+    },
+    /// Anything else the agent did (a web search, a file read, a tool of an
+    /// MCP server, a subagent…): what it did, to what, and what it gave.
+    Activity {
+        label: String,
+        #[serde(default)]
+        what: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output: Option<String>,
+        #[serde(default)]
+        failed: bool,
+    },
+    /// Questions the agent asked without stopping to wait (Codex's
+    /// `request_user_input_async`): the answer is the user's next message.
+    Asked { questions: Vec<Question> },
+    /// The end of a turn: how long it took, when it ended (Unix seconds)
+    /// and what stopped it, if it did not end well.
+    TurnEnd {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
     },
     /// Files changed by one item, with their diff.
     FileChange { paths: Vec<String>, diff: String },
@@ -116,6 +143,9 @@ pub struct ChatState {
     /// Why the status is `read_only` or `unreadable`, if it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// When the turn in progress started (Unix seconds), if it is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<i64>,
 }
 
 /// Something the session asks the user.

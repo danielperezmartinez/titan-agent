@@ -271,6 +271,7 @@ impl Worker {
             queue: self.chat.queue(),
             requests,
             detail,
+            since: None,
         };
         if state != self.state {
             self.state = state.clone();
