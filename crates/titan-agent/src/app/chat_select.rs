@@ -206,6 +206,8 @@ impl MainView {
         // A word or a piece stays as it is until the next click.
         select.dragging = event.click_count < 2;
         field.focus(window, cx);
+        // Otherwise the window's root takes the focus after this.
+        window.prevent_default();
         cx.notify();
     }
 
