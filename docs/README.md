@@ -360,7 +360,7 @@ los agentes:
 - La app es una **torre de control**, no un orquestador: no envía prompts por su
   cuenta ni toca credenciales de las CLI, y solo lanza sesiones con las
   salvaguardas de
-  [[Decisiones/ADR-0002 Lanzar sesiones desde la app con salvaguardas]]. Ver
+  [[Decisiones/ADR-0016 Lanzar sesiones sin mostrar el comando]]. Ver
   [[Decisiones/ADR-0001 Torre de control y no orquestador]].
 
 - **Cargo** con un workspace; la versión de Rust se fija con
@@ -423,12 +423,13 @@ ventana.
   sesiones de todos los CLI, su estado y su agente; al elegir una se ve su
   conversación (hoy, el terminal con el CLI oficial; el chat llega en la
   0.8.0). Ver
-  [[Decisiones visuales/Ventana principal con proyectos importados y monitor por sesión directora]],
+  [[Decisiones visuales/Ventana principal con proyectos importados y monitor por sesión directora]] (con los cambios de
+  [[Decisiones visuales/Proyectos en orden manual y borrador sin comando]]),
   [[Decisiones visuales/Conversación de sesión y campo de texto común]] y
   [[Decisiones/ADR-0012 Chat de sesión sobre las vías oficiales de cada CLI]].
 - **Nueva sesión**: un encargo escrito por el usuario y los ajustes por defecto,
   con las salvaguardas de
-  [[Decisiones/ADR-0002 Lanzar sesiones desde la app con salvaguardas]].
+  [[Decisiones/ADR-0016 Lanzar sesiones sin mostrar el comando]].
 - **Monitor del equipo**: en tiempo real, con tres vistas, desde la sesión
   directora (`[m]`). Ver
   [[Decisiones visuales/Monitor del proyecto en tres vistas]].
