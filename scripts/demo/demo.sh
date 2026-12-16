@@ -30,7 +30,8 @@
 #
 # A scene may set, besides the window's own variables, TITAN_AGENT_DEMO_SIZE
 # (its window size, WxH) and TITAN_AGENT_DEMO_KEYS (keys the window applies
-# 1.5 s after opening: text, {enter}, {shift-enter}, {ctrl-n}, {pause 500};
+# 1.5 s after opening: text, {enter}, {shift-enter}, {ctrl-n}, {pause 500},
+# {down X Y}, {drag X Y} and {up X Y} for the mouse;
 # syntax in crates/titan-agent/src/demo.rs). The invented config folder has
 # a projects.json (ADR-0014) with an imported project without sessions, one
 # whose folder is gone and web-notas left out (its sessions go to "otras
@@ -47,7 +48,7 @@ RUNTIME=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 # The data lives outside the repo and outside HOME: inside a worktree
 # (.claude/worktrees/, .agents/worktrees/) every demo project would group
 # under this repo, and a path under HOME would show the user's name in the
-# captures (the "se ejecutará" line prints the absolute folder). It is
+# captures (a session's bar prints its folder). It is
 # rewritten on every `up`.
 DIR=${TITAN_DEMO_DIR:-$RUNTIME/titan-agent-demo-$(printf %s "$ROOT" | cksum | cut -d' ' -f1)}
 SHOTS=${TITAN_DEMO_SHOTS:-$ROOT/.previa/demo}
@@ -72,11 +73,17 @@ stop() {
 # Scenes: name, description and the variables the window reads. Each scene
 # sets its own variables here, so a capture never depends on the caller's
 # shell splitting words.
-SCENES="inicio terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho chat-desplegado chat-claude chat-plan act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
+SCENES="inicio arrastrar arrastrado terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho chat-desplegado chat-claude chat-plan act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
+
+# From the header of recetas to the upper half of titan-ssh (1440x900).
+# The pause lets the sessions arrive: before, the header is elsewhere.
+DRAG_RECETAS="{pause 3000}{down 120 458}{drag 120 440}{drag 120 300}{drag 120 190}"
 
 describe() {
   case "$1" in
     inicio) echo "árbol de proyectos importados (uno sin sesiones, uno borrado) y otras carpetas" ;;
+    arrastrar) echo "árbol con recetas a medio arrastrar sobre titan-ssh: línea de destino y etiqueta" ;;
+    arrastrado) echo "árbol tras soltar recetas encima de titan-ssh" ;;
     terminal) echo "terminal de la sesión del director (claude attach falso)" ;;
     filtro) echo "árbol filtrado por «sftp»" ;;
     nueva) echo "nueva sesión con un encargo escrito" ;;
@@ -124,6 +131,8 @@ describe() {
 scene_env() {
   case "$1" in
     inicio) ;;
+    arrastrar) export TITAN_AGENT_DEMO_KEYS="$DRAG_RECETAS" ;;
+    arrastrado) export TITAN_AGENT_DEMO_KEYS="$DRAG_RECETAS{up 120 190}" ;;
     terminal) export TITAN_AGENT_SELECT="sftp renombrar" ;;
     filtro) export TITAN_AGENT_FILTER="sftp" ;;
     nueva) export TITAN_AGENT_NEW=1 TITAN_AGENT_DEMO_BRIEF="Añade la orden rename al explorador SFTP.\nSi el destino existe, error claro sin tocar nada." ;;

@@ -90,7 +90,6 @@ impl MainView {
             root,
             &self.sessions,
             self.projects.as_deref().unwrap_or_default(),
-            &self.teams,
         );
 
         let new_root = root.to_string();

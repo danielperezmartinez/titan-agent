@@ -8,3 +8,4 @@ pub mod conversation;
 pub mod demo;
 pub mod keys;
 pub mod markdown;
+pub mod reorder;

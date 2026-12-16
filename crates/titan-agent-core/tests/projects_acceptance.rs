@@ -172,6 +172,20 @@ fn project_protocol_round_trips_and_accepts_legacy_sessions() {
             },
             json!({"method":"project_remove","params":{"root":"/fixture/a"}}),
         ),
+        (
+            Request::ProjectMove {
+                root: "/fixture/a".into(),
+                before: Some("/fixture/b".into()),
+            },
+            json!({"method":"project_move","params":{"root":"/fixture/a","before":"/fixture/b"}}),
+        ),
+        (
+            Request::ProjectMove {
+                root: "/fixture/a".into(),
+                before: None,
+            },
+            json!({"method":"project_move","params":{"root":"/fixture/a"}}),
+        ),
     ] {
         assert_eq!(serde_json::to_value(&request).unwrap(), wire);
         assert_eq!(serde_json::from_value::<Request>(wire).unwrap(), request);
@@ -207,7 +221,7 @@ fn project_protocol_round_trips_and_accepts_legacy_sessions() {
 }
 
 #[test]
-fn tree_orders_imports_by_session_and_last_team_event_then_other_folders() {
+fn tree_keeps_the_order_of_the_list_whatever_the_activity() {
     let mut active = session("active", "/fixture/b///", "Beta", 20);
     active.state_since_ms = Some(700);
     let sessions = vec![
@@ -218,28 +232,20 @@ fn tree_orders_imports_by_session_and_last_team_event_then_other_folders() {
         project("/fixture/z", "Zulu", false),
         project("/fixture/a", "Alpha", true),
         project("/fixture/b", "Beta", false),
-        project("/fixture/c", "Charlie", false),
     ];
-    let mut team = task("/fixture/c", "activity", None, 10000);
-    // The contract says the last event, not the maximum timestamp in its history.
-    team.events.push(json!({"v":1,"ts_ms":600,"task":"activity","type":"brief_sent","from":"director","to":"disenador_tests","turn":1,"resumed":false,"text":"fixture"}));
     assert_eq!(
-        project_tree(&sessions, &projects, &[team], ""),
+        project_tree(&sessions, &projects, ""),
         vec![
-            header("/fixture/b", "Beta", 1, true, false),
-            row("active", 0, ""),
-            header("/fixture/c", "Charlie", 0, true, false),
+            header("/fixture/z", "Zulu", 0, true, false),
             NavRow::Empty {
-                root: "/fixture/c".into()
+                root: "/fixture/z".into()
             },
             header("/fixture/a", "Alpha", 0, true, true),
             NavRow::Empty {
                 root: "/fixture/a".into()
             },
-            header("/fixture/z", "Zulu", 0, true, false),
-            NavRow::Empty {
-                root: "/fixture/z".into()
-            },
+            header("/fixture/b", "Beta", 1, true, false),
+            row("active", 0, ""),
             NavRow::Others,
             header("/fixture/outside", "Outside", 1, false, false),
             row("outside", 0, "")
@@ -266,7 +272,7 @@ fn tree_filters_both_groups_retaining_ancestors_and_whole_named_projects() {
         project("/fixture/e", "Needle Empty", false),
     ];
     assert_eq!(
-        project_tree(&sessions, &projects, &[], "  nEEdle  "),
+        project_tree(&sessions, &projects, "  nEEdle  "),
         vec![
             header("/fixture/a", "Alpha", 2, true, false),
             row("parent", 0, ""),
@@ -281,7 +287,7 @@ fn tree_filters_both_groups_retaining_ancestors_and_whole_named_projects() {
         ]
     );
     assert_eq!(
-        project_tree(&sessions, &projects, &[], "alpha"),
+        project_tree(&sessions, &projects, "alpha"),
         vec![
             header("/fixture/a", "Alpha", 3, true, false),
             row("unmatched", 0, ""),
@@ -289,7 +295,7 @@ fn tree_filters_both_groups_retaining_ancestors_and_whole_named_projects() {
             row("needle-child", 1, "`-")
         ]
     );
-    assert!(project_tree(&sessions, &projects, &[], "absent").is_empty());
+    assert!(project_tree(&sessions, &projects, "absent").is_empty());
 }
 
 #[test]

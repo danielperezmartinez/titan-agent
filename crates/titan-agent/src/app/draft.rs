@@ -1,9 +1,9 @@
 //! The conversation view in its draft state, what was the «Nueva sesión»
 //! box (docs/Decisiones visuales/Conversación de sesión y campo de texto
-//! común.md): settings, the exact command and the common text field; Enter
-//! launches and the view becomes the session's (ADR-0002: the brief is only
-//! what the user types; one Enter, one launch; the exact command is shown
-//! before launching).
+//! común.md): settings and the common text field; Enter launches and the
+//! view becomes the session's (ADR-0016: the brief is only what the user
+//! types; one Enter, one launch; what is launched is what the settings and
+//! the field show).
 
 use std::rc::Rc;
 
@@ -30,8 +30,8 @@ use super::{MainView, Pending, Selection};
 /// Key of the draft's field in [`titan_agent::composer::Drafts`].
 pub(super) const DRAFT_KEY: &str = "new";
 
-/// State of the "new session" box (ADR-0002: the brief is only what the
-/// user types; one click, one launch; the exact command is shown).
+/// State of the "new session" box (ADR-0016: the brief is only what the
+/// user types; one Enter, one launch).
 pub(super) struct NewSession {
     pub(super) brief: Entity<Composer>,
     /// Current choices, starting from the configured defaults.
@@ -111,8 +111,7 @@ impl MainView {
             .or_else(|| self.folder_choices().first().map(|(root, _)| root.clone()))
     }
 
-    /// The spec the box would launch now. With an empty brief, the command
-    /// line shows a marker instead (it cannot be launched).
+    /// The spec the box would launch now.
     fn spec(&self, cx: &App) -> Option<LaunchSpec> {
         let agent = self.new.form.agent;
         let chosen = self.new.form.get(agent).clone();
@@ -257,14 +256,6 @@ impl MainView {
             .as_deref()
             .map(project_name)
             .unwrap_or_else(|| "sin carpeta".into());
-        let command = self.spec(cx).map(|mut spec| {
-            // The exact command (ADR-0002), only with a marker while the
-            // field is empty.
-            if spec.brief.trim().is_empty() {
-                spec.brief = "<tu encargo>".into();
-            }
-            spec.display_line(self.home.as_deref())
-        });
         let open = self.new.menu;
         let toggle = |menu: Menu| -> Pick {
             Rc::new(move |this: &mut MainView, cx: &mut Context<MainView>| {
@@ -301,7 +292,7 @@ impl MainView {
                 "new-effort",
                 "",
                 theme::MUTE,
-                format!("esfuerzo {}", chosen.effort),
+                chosen.effort.clone(),
                 "Esfuerzo",
                 open == Some(Menu::Effort),
                 toggle(Menu::Effort),
@@ -311,11 +302,7 @@ impl MainView {
                 "new-permission",
                 "",
                 theme::MUTE,
-                format!(
-                    "{} {}",
-                    permission_title(agent).to_lowercase(),
-                    chosen.permission
-                ),
+                chosen.permission.clone(),
                 permission_title(agent),
                 open == Some(Menu::Permission),
                 toggle(Menu::Permission),
@@ -428,23 +415,6 @@ impl MainView {
                             .items_center()
                             .gap(px(4.))
                             .children(chips),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_wrap()
-                            .gap_x(px(6.6))
-                            .px(px(2.))
-                            .text_size(px(11.))
-                            .text_color(color(theme::MUTE))
-                            .child(div().flex_none().child("$"))
-                            .children(
-                                command_groups(&command.unwrap_or_else(|| {
-                                    "elige la carpeta de trabajo con [#] o [d]".into()
-                                }))
-                                .into_iter()
-                                .map(|group| div().min_w(px(0.)).child(group)),
-                            ),
                     )
                     .child(self.new.brief.clone())
                     .child(
@@ -571,37 +541,6 @@ impl MainView {
     }
 }
 
-/// Splits a command line for display so it wraps before an option, never
-/// between an option and its value: a group starts at every word that
-/// begins with `-` or is `&&`, outside quotes. Joined with single spaces
-/// the groups are the line again.
-fn command_groups(line: &str) -> Vec<String> {
-    let mut groups: Vec<String> = Vec::new();
-    let mut quoted = false;
-    let mut word_start = true;
-    let mut current = String::new();
-    for c in line.chars() {
-        if c == '\'' {
-            quoted = !quoted;
-        }
-        if !quoted && c == ' ' {
-            word_start = true;
-            current.push(c);
-            continue;
-        }
-        if word_start && !quoted && (c == '-' || c == '&') && !current.trim().is_empty() {
-            groups.push(current.trim_end().to_string());
-            current.clear();
-        }
-        word_start = false;
-        current.push(c);
-    }
-    if !current.trim().is_empty() {
-        groups.push(current.trim_end().to_string());
-    }
-    groups
-}
-
 /// A launch token: unique per click, so the daemon refuses a request sent
 /// twice.
 fn new_token() -> String {
@@ -612,27 +551,4 @@ fn new_token() -> String {
         .map(|d| d.as_nanos())
         .unwrap_or_default();
     format!("{}-{nanos:x}-{n}", std::process::id())
-}
-
-#[cfg(test)]
-mod tests {
-    use super::command_groups;
-
-    #[test]
-    fn command_groups_keep_options_with_their_values() {
-        let line = "cd /srv/demo/kite && claude --bg -n 'kite: a -b c' --model opus -- 'x --y'";
-        let groups = command_groups(line);
-        assert_eq!(
-            groups,
-            [
-                "cd /srv/demo/kite",
-                "&& claude",
-                "--bg",
-                "-n 'kite: a -b c'",
-                "--model opus",
-                "-- 'x --y'"
-            ]
-        );
-        assert_eq!(groups.join(" "), line);
-    }
 }

@@ -101,9 +101,9 @@ pub enum Request {
     Stop { session: String },
     /// Open the session's working folder in the file manager.
     OpenFolder { session: String },
-    /// Launch a new session with the official CLI (ADR-0002). `token` is
-    /// unique per click of the user; `command` is the line the user saw and
-    /// must equal `spec.command_line()`. Answered with [`LaunchResult`].
+    /// Launch a new session with the official CLI (ADR-0016). `token` is
+    /// unique per click of the user; `command` is the line of the spec the
+    /// client sends and must equal `spec.command_line()`. Answered with [`LaunchResult`].
     Launch {
         token: String,
         spec: LaunchSpec,
@@ -135,6 +135,14 @@ pub enum Request {
     /// Forget an imported project; its folder is never touched. Answered
     /// with `{}`, also when it was not imported.
     ProjectRemove { root: String },
+    /// Put an imported project right before another one, or last without
+    /// `before` (ADR-0017). Answered with `{}`; errors `unknown_project`
+    /// (either is not imported) and `config_error`.
+    ProjectMove {
+        root: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
+    },
     /// Open the chat of a session (ADR-0012): answered with
     /// [`ChatSnapshot`]; from then on this client gets its `chat_item`,
     /// `chat_state` and `chat_request` events.

@@ -99,6 +99,28 @@ pub fn remove_project(projects: &mut Vec<ImportedProject>, root: &str) -> bool {
     projects.len() != before
 }
 
+/// Moves a project right before another one, or to the end (`before` is
+/// `None`). Returns false, with the list as it was, when either is not there.
+pub fn move_project(projects: &mut Vec<ImportedProject>, root: &str, before: Option<&str>) -> bool {
+    let at = |root: &str| projects.iter().position(|p| p.root == trimmed(root));
+    let Some(from) = at(root) else {
+        return false;
+    };
+    let to = match before {
+        Some(before) => match at(before) {
+            Some(to) => to,
+            None => return false,
+        },
+        None => projects.len(),
+    };
+    let moved = projects.remove(from);
+    projects.insert(
+        if from < to { to - 1 } else { to }.min(projects.len()),
+        moved,
+    );
+    true
+}
+
 /// The first list: the projects that already have sessions (their roots
 /// normalized as [`project_root`] does).
 pub fn initial_projects(sessions: &[Session], now_ms: i64) -> Vec<ImportedProject> {
@@ -142,6 +164,30 @@ mod tests {
         ] {
             assert!(parse_projects(bad).is_err(), "{bad}");
         }
+    }
+
+    #[test]
+    fn moves_before_another_or_to_the_end() {
+        let moved = |root: &str, before: Option<&str>| {
+            let mut list: Vec<ImportedProject> = ["/a", "/b", "/c"]
+                .map(|root| ImportedProject {
+                    root: root.into(),
+                    added_ms: 1,
+                })
+                .into();
+            let done = move_project(&mut list, root, before);
+            let roots: Vec<String> = list.into_iter().map(|p| p.root).collect();
+            (done, roots.join(""))
+        };
+        assert_eq!(moved("/c", Some("/a")), (true, "/c/a/b".into()));
+        assert_eq!(moved("/a/", Some("/c/")), (true, "/b/a/c".into()));
+        assert_eq!(moved("/a", None), (true, "/b/c/a".into()));
+        for same in [Some("/b"), Some("/c")] {
+            assert_eq!(moved("/b", same), (true, "/a/b/c".into()));
+        }
+        assert_eq!(moved("/c", None), (true, "/a/b/c".into()));
+        assert_eq!(moved("/x", None), (false, "/a/b/c".into()));
+        assert_eq!(moved("/a", Some("/x")), (false, "/a/b/c".into()));
     }
 
     #[test]

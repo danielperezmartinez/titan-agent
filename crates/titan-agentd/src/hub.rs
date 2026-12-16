@@ -109,7 +109,7 @@ struct State {
     chats: HashMap<String, chat::ChatEntry>,
 }
 
-/// A session launched by this daemon (ADR-0002).
+/// A session launched by this daemon (ADR-0016).
 struct Launched {
     /// Provisional key, `launch:<n>`.
     key: String,
@@ -492,6 +492,22 @@ impl Hub {
                 let answer = state.projects.remove(&root);
                 if answer.is_ok() {
                     self.refresh_projects(&mut state);
+                }
+                if let Some(id) = id {
+                    reply(
+                        &state,
+                        match answer {
+                            Ok(()) => ServerMessage::result(id, &serde_json::json!({})),
+                            Err((code, text)) => ServerMessage::error(id, code, text),
+                        },
+                    );
+                }
+            }
+            Request::ProjectMove { root, before } => {
+                let mut state = self.lock();
+                let answer = state.projects.reorder(&root, before.as_deref());
+                if answer.is_ok() {
+                    broadcast_snapshot(&mut state, false);
                 }
                 if let Some(id) = id {
                     reply(

@@ -4,7 +4,7 @@
 //! per conversation. Without a window, so its rules can be tested on their
 //! own; the GPUI component (`app/composer.rs`) only paints and routes keys.
 //!
-//! Nothing here completes or rewrites what the user types (ADR-0002): the
+//! Nothing here completes or rewrites what the user types (ADR-0016): the
 //! only text it adds is the `- ` bullet the user asks for with Shift+Enter
 //! on a list item.
 

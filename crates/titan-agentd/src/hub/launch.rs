@@ -18,7 +18,7 @@ const EARLY_EXIT_WINDOW: Duration = Duration::from_millis(1000);
 const LAUNCH_SIZE: (u16, u16) = (120, 40);
 
 impl Hub {
-    /// Handles a `launch` request: checks every safeguard of ADR-0002, then
+    /// Handles a `launch` request: checks every safeguard of ADR-0016, then
     /// runs the official CLI once. Answers the client itself.
     pub(super) fn launch(
         self: &Arc<Self>,

@@ -14,7 +14,7 @@ use gpui_platform::application;
 
 use crate::app::MainView;
 use crate::client::DaemonClient;
-use titan_agent::demo::{DemoStep, parse_keys, parse_size};
+use titan_agent::demo::{DemoStep, MouseStep, parse_keys, parse_size};
 
 /// JetBrains Mono (SIL Open Font License 1.1, see assets/fonts/OFL.txt).
 fn load_fonts(cx: &App) {
@@ -41,6 +41,29 @@ fn demo_var<T>(name: &str, parse: impl Fn(&str) -> Result<T, String>) -> Option<
     }
 }
 
+fn mouse_event(step: MouseStep, position: gpui::Point<gpui::Pixels>) -> gpui::PlatformInput {
+    let button = gpui::MouseButton::Left;
+    match step {
+        MouseStep::Down => gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+            button,
+            position,
+            click_count: 1,
+            ..Default::default()
+        }),
+        MouseStep::Drag => gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
+            position,
+            pressed_button: Some(button),
+            ..Default::default()
+        }),
+        MouseStep::Up => gpui::PlatformInput::MouseUp(gpui::MouseUpEvent {
+            button,
+            position,
+            click_count: 1,
+            ..Default::default()
+        }),
+    }
+}
+
 /// Plays a demo key script on the window, as if the keys were pressed:
 /// 1.5 s after it opens, 20 ms between keys.
 fn play_keys(window: gpui::AnyWindowHandle, steps: Vec<DemoStep>, cx: &mut App) {
@@ -52,6 +75,17 @@ fn play_keys(window: gpui::AnyWindowHandle, steps: Vec<DemoStep>, cx: &mut App) 
             match step {
                 DemoStep::Pause(wait) => {
                     cx.background_executor().timer(wait).await;
+                }
+                DemoStep::Mouse(step, x, y) => {
+                    let event = mouse_event(step, gpui::point(px(x), px(y)));
+                    let sent = cx.update_window(window, |_, window, cx| {
+                        window.dispatch_event(event, cx);
+                    });
+                    if sent.is_err() {
+                        return;
+                    }
+                    // A frame in between: the next event sees its effect.
+                    timer(cx, 60).await;
                 }
                 DemoStep::Key(keystroke) => {
                     // Through the window, not the view: the key handlers

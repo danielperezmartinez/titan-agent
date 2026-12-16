@@ -34,6 +34,10 @@ pub fn describe(request: &Request) -> Option<String> {
         Request::UpdateDismiss => "update_dismiss".into(),
         Request::ProjectAdd { path } => format!("project_add {path}"),
         Request::ProjectRemove { root } => format!("project_remove {root}"),
+        Request::ProjectMove { root, before } => match before {
+            Some(before) => format!("project_move {root} before {before}"),
+            None => format!("project_move {root} to the end"),
+        },
         // Never the text the user writes nor its answers.
         Request::ChatOpen { session } => format!("chat_open {session}"),
         Request::ChatClose { session } => format!("chat_close {session}"),

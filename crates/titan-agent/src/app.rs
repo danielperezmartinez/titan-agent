@@ -9,7 +9,8 @@
 //! field of `composer`, and `session_view`, with the terminal or a
 //! director's monitor), `detail` (session detail), `monitor` (team monitor
 //! and its three views), `chat_view` (the chat of a session, 0.8.0),
-//! `settings`; `menu` and `widgets` are pieces they share.
+//! `settings`; `menu`, `reorder` (drag and drop of a list) and `widgets` are
+//! pieces they share.
 
 use std::collections::{BTreeMap, HashMap};
 use std::time::Duration;
@@ -18,7 +19,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     AnyElement, App, Context, Entity, FocusHandle, Focusable, KeyDownEvent, MouseButton,
-    MouseDownEvent, Subscription, Window, div, prelude::*, px,
+    MouseDownEvent, ScrollHandle, Subscription, Window, div, prelude::*, px,
 };
 use titan_agent::composer::Drafts;
 use titan_agent::conversation::{SessionBody, default_body, settle};
@@ -45,6 +46,7 @@ mod header;
 mod menu;
 mod monitor;
 mod nav;
+mod reorder;
 mod session_view;
 mod settings;
 mod summary;
@@ -83,7 +85,7 @@ enum Pending {
     Update,
     /// `update_apply`: on success the window reopens through the launcher.
     UpdateApply,
-    /// `project_add` or `project_remove`: the new list comes in `sessions`.
+    /// `project_add`, `project_remove` or `project_move`: the new list comes in `sessions`.
     Projects,
 }
 
@@ -139,8 +141,11 @@ pub struct MainView {
     /// that does not know them (the tree then groups every session).
     projects: Option<Vec<ProjectInfo>>,
     projects_error: Option<String>,
-    /// The last `project_add`/`project_remove` refused, shown in the tree.
+    /// The last change of the list of projects refused, shown in the tree.
     projects_refused: Option<String>,
+    /// The drag of a project in the tree, and the tree's scroll.
+    reorder: reorder::Reorder,
+    tree_scroll: ScrollHandle,
     /// What the selected project shows.
     project_body: ProjectBody,
     /// Open the preselected session's monitor once it appears (screenshots).
@@ -343,6 +348,8 @@ impl MainView {
             projects: None,
             projects_error: None,
             projects_refused: None,
+            reorder: Default::default(),
+            tree_scroll: ScrollHandle::new(),
             project_body: ProjectBody::Summary,
             demo_body,
             claude_settings: None,
@@ -714,6 +721,12 @@ impl MainView {
     }
 }
 
+impl reorder::ReorderHost for MainView {
+    fn reorder(&mut self) -> &mut reorder::Reorder {
+        &mut self.reorder
+    }
+}
+
 impl Render for MainView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.viewport_w = f32::from(window.viewport_size().width);
@@ -744,6 +757,13 @@ impl Render for MainView {
             .key_context("Main")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::root_key))
+            // Escape cancels a drag before the focused field or terminal
+            // sees the key.
+            .capture_key_down(|event, window, cx| {
+                if event.keystroke.key == "escape" && cx.stop_active_drag(window) {
+                    cx.stop_propagation();
+                }
+            })
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|_, _: &MouseDownEvent, _, _| {}),

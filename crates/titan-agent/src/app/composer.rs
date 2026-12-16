@@ -8,7 +8,7 @@
 //! example: the platform input handler delivers typed text and IME
 //! composition, key presses handle editing and movement, and a custom element
 //! shapes the text with wrapping. The text is only ever what the user typed
-//! (ADR-0002): nothing here completes or rewrites it.
+//! (ADR-0016): nothing here completes or rewrites it.
 
 use titan_agent::composer::{
     ComposerText, Effect, MIN_ROWS, edit_key, normalize_paste, rows_shown,

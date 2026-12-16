@@ -12,8 +12,18 @@ use gpui::{Keystroke, Modifiers};
 pub enum DemoStep {
     /// A keystroke dispatched to the window as if it were pressed.
     Key(Keystroke),
+    /// The left button of the mouse or a move with it pressed, at a point of
+    /// the window in logical pixels.
+    Mouse(MouseStep, f32, f32),
     /// Wait before the next step.
     Pause(Duration),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseStep {
+    Down,
+    Drag,
+    Up,
 }
 
 const WIDTH: std::ops::RangeInclusive<u32> = 640..=7680;
@@ -62,7 +72,8 @@ pub fn parse_size(text: &str) -> Result<(u32, u32), String> {
 
 /// Parses a key script: plain text is typed character by character,
 /// `{[ctrl-][alt-][shift-]key}` presses a named key or a single character,
-/// `{pause N}` waits N ms (0..=10000), and `{{` / `}}` type a brace.
+/// `{pause N}` waits N ms (0..=10000), `{down X Y}`, `{drag X Y}` and
+/// `{up X Y}` use the left button of the mouse at that point, and `{{` / `}}` type a brace.
 pub fn parse_keys(script: &str) -> Result<Vec<DemoStep>, String> {
     let mut steps = Vec::new();
     let mut chars = script.chars().peekable();
@@ -119,7 +130,7 @@ fn typed(c: char) -> Keystroke {
     }
 }
 
-/// What goes between braces: a pause or a named key with modifiers.
+/// What goes between braces: a pause, the mouse or a named key with modifiers.
 fn braced(inner: &str) -> Result<DemoStep, String> {
     if let Some(text) = inner.strip_prefix("pause ") {
         let digits = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
@@ -131,6 +142,19 @@ fn braced(inner: &str) -> Result<DemoStep, String> {
                 "pausa no válida: «{{{inner}}}» (0..={MAX_PAUSE_MS} ms)"
             )),
         };
+    }
+    for (name, step) in [
+        ("down ", MouseStep::Down),
+        ("drag ", MouseStep::Drag),
+        ("up ", MouseStep::Up),
+    ] {
+        if let Some(point) = inner.strip_prefix(name) {
+            let number = |text: &str| text.parse::<u16>().ok().map(f32::from);
+            return point
+                .split_once(' ')
+                .and_then(|(x, y)| Some(DemoStep::Mouse(step, number(x)?, number(y)?)))
+                .ok_or_else(|| format!("punto no válido: «{{{inner}}}» (se espera X Y)"));
+        }
     }
     let unknown = || format!("tecla desconocida: «{{{inner}}}»");
     let mut modifiers = Modifiers::default();
@@ -176,6 +200,21 @@ mod tests {
         match step {
             DemoStep::Key(k) => k,
             other => panic!("not a key: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn mouse_steps_take_a_point() {
+        assert_eq!(
+            parse_keys("{down 10 20}{drag 10 90}{up 10 90}{down}").unwrap()[..3],
+            [
+                DemoStep::Mouse(MouseStep::Down, 10., 20.),
+                DemoStep::Mouse(MouseStep::Drag, 10., 90.),
+                DemoStep::Mouse(MouseStep::Up, 10., 90.),
+            ]
+        );
+        for bad in ["{down 10}", "{drag -1 5}", "{up a b}", "{up 1 2 3}"] {
+            assert!(parse_keys(bad).is_err(), "{bad}");
         }
     }
 
