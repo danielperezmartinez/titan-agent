@@ -398,6 +398,29 @@ llegado a unas 2400 líneas).
 - La revisión de Sol lo comprueba: es uno de sus criterios en
   `.agents/prompts/revisor.md` (que no ve la bóveda y por eso lo resume).
 
+### 8. Sesiones de prueba con el modelo más barato
+
+Decisión del usuario del 2026-12-16: las sesiones reales que se lanzan solo para
+probar algo (la app, el daemon o una CLI) gastan lo mínimo de los límites de uso.
+
+| CLI | Modelo | Esfuerzo |
+| --- | --- | --- |
+| Claude Code | Haiku: `--model haiku --effort low` | `low` |
+| Codex | Luna: `-m gpt-6-luna -c model_reasoning_effort=low` | `low` |
+| agy | Flash, con el nombre que dé `agy models` | el más bajo |
+
+- El modelo y el esfuerzo se ponen **siempre**, también al reanudar
+  (`claude --bg --resume <id> --model haiku --effort low`).
+- **Con Haiku no se usa `--permission-mode plan`**: en ese modo las sesiones de
+  prueba han respondido con Sonnet. Basta el modo normal y un encargo que no
+  use herramientas.
+- El encargo es mínimo («Di solo: hola»), y la sesión se detiene y se borra al
+  terminar.
+- Si lo que se prueba no necesita un modelo, se usan el CLI simulado de los tests
+  o el kit de demo, que no gastan nada.
+- Un modelo mayor solo se usa si la prueba trata de ese modelo, y se avisa antes
+  al usuario.
+
 ## Propósito del proyecto
 
 **titan-agent** es una aplicación hermana de **titan-ssh** (cliente SSH en
