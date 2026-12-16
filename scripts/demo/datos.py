@@ -62,7 +62,7 @@ CLAUDE = [
      "titan-ssh: sftp renombrar", 25, "claude-opus-5-5"),
     ("r3v1s4r0", "00000000-0000-4000-8000-0000000000d2", SSH, "interactive", "idle", None,
      "repasar el changelog", 80, "claude-sonnet-5-5"),
-    ("w3bn0t45", "00000000-0000-4000-8000-0000000000d3", WEB, "background", "busy", "blocked",
+    ("w3bn0t45", "00000000-0000-4000-8000-0000000000d3", WEB, "background", "waiting", "blocked",
      "web-notas: maqueta del editor", 12, "claude-opus-5-5"),
     ("5yncd1r3", "00000000-0000-4000-8000-0000000000d4", SYNC, "background", "idle", None,
      "titan-ssh: sincronizar hosts", 40, "claude-opus-5-5"),
@@ -154,10 +154,18 @@ for short, sid, cwd, kind, status, state, name, ago, model in CLAUDE:
     # Compact JSON: the daemon looks for `"model":"claude-…"` in the tail.
     write(transcript, "\n".join(cl_conversation(sid, model)) + "\n")
 write(os.path.join(DIR, "agents.json"), json.dumps(agents))
-# The input of a Claude Code hook with a plan (scene chat-plan).
+# The inputs of Claude Code's hook: a plan and a question (scenes chat-plan and
+# chat-pregunta).
+write(os.path.join(DIR, "hook-pregunta.json"), json.dumps({
+    "session_id": "00000000-0000-4000-8000-0000000000d3", "cwd": WEB,
+    "hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion",
+    "tool_input": {"questions": [{"question": "¿Dónde pongo la barra lateral?", "header": "Barra",
+        "multiSelect": False, "options": [
+            {"label": "Izquierda", "description": "como en la maqueta"},
+            {"label": "Derecha", "description": "junto a la vista previa"}]}]}}, ensure_ascii=False))
 write(os.path.join(DIR, "hook-plan.json"), json.dumps({
-    "session_id": "00000000-0000-4000-8000-0000000000d4", "cwd": SYNC,
-    "hook_event_name": "PreToolUse", "tool_name": "ExitPlanMode",
+    "session_id": "00000000-0000-4000-8000-0000000000d3", "cwd": WEB,
+    "hook_event_name": "PermissionRequest", "tool_name": "ExitPlanMode",
     "tool_input": {"plan": "## Plan\n\n1. Leer `hosts.toml` del equipo\n2. Fusionar sin duplicados\n"
                             "3. Subir el máximo a 64 y probarlo"}}, ensure_ascii=False))
 

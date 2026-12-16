@@ -1,9 +1,10 @@
 //! The chats of the sessions (docs/Decisiones/ADR-0012): one worker per
 //! open chat, whatever the number of clients that opened it. For Codex, a
 //! subscribed connection to the shared app-server ([`worker`]); for Claude
-//! Code, the session's transcript, `claude --resume` and the hooks
-//! ([`claude`]). This side routes the `chat_*` and `hook` requests to it
-//! and sends its events to the clients that have the chat open.
+//! Code, the session's transcript, `claude --resume` and what its hooks
+//! ask ([`claude`], [`super::hooks`]). This side routes the `chat_*`
+//! requests to it and sends its events to the clients that have the chat
+//! open.
 
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
@@ -41,11 +42,6 @@ pub(super) enum Command {
     Menu(Reply<Value>),
     Run(String, BTreeMap<String, String>, Reply<Value>),
     Files(String, Reply<Value>),
-    /// A hook's input, the client that sent it and where its output goes
-    /// (`None`: no decision). Claude Code only.
-    Hook(Value, u64, Sender<Option<Value>>),
-    /// The hook client left: its request goes away.
-    HookGone(u64),
     Close,
 }
 
@@ -268,40 +264,12 @@ impl Hub {
         }
     }
 
-    /// Closes the chats a client that left had open, and drops the hook
-    /// it was (if it was one).
+    /// Closes the chats a client that left had open.
     pub(super) fn chat_client_gone(&self, client: u64) {
-        for entry in self.lock().chats.values() {
-            let _ = entry.tx.send(Command::HookGone(client));
-        }
         let sessions: Vec<String> = self.lock().chats.keys().cloned().collect();
         for session in sessions {
             self.chat_close(client, &session);
         }
-    }
-
-    /// A Claude Code hook: waits, in a thread of its own, until the user
-    /// answers in the chat of its session; with that chat closed, or when
-    /// it closes, the answer is no decision.
-    pub(super) fn hook(self: &Arc<Self>, client: u64, id: Option<u64>, input: Value) {
-        let session = input
-            .get("session_id")
-            .and_then(Value::as_str)
-            .map(|id| format!("cl:{id}"));
-        let tx = session.and_then(|s| self.lock().chats.get(&s).map(|e| e.tx.clone()));
-        let hub = Arc::clone(self);
-        std::thread::spawn(move || {
-            let output = tx.and_then(|tx| {
-                let (reply, answer) = mpsc::channel();
-                tx.send(Command::Hook(input, client, reply)).ok()?;
-                answer.recv().ok().flatten()
-            });
-            if let Some(id) = id {
-                let result = titan_agent_core::protocol::HookResult { output };
-                let state = hub.lock();
-                send_to(&state, client, ServerMessage::result(id, &result));
-            }
-        });
     }
 
     /// Hands a request to the chat's worker and waits for its answer.

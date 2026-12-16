@@ -28,6 +28,7 @@ use crate::claude::run_with_timeout;
 use crate::codex::{CodexClient, socket_path as codex_socket_path};
 
 mod chat;
+mod hooks;
 mod launch;
 mod rename;
 pub(crate) mod requests;
@@ -108,6 +109,9 @@ struct State {
     reported: [bool; 2],
     /// Open chats, by session key (ADR-0012).
     chats: HashMap<String, chat::ChatEntry>,
+    /// What Claude Code asks the user, oldest first (ADR-0020).
+    hooks: Vec<hooks::Waiting>,
+    next_hook: u64,
 }
 
 /// A session launched by this daemon (ADR-0016).
@@ -177,6 +181,8 @@ impl Hub {
                 projects,
                 reported: [false; 2],
                 chats: HashMap::new(),
+                hooks: Vec::new(),
+                next_hook: 0,
             }),
         })
     }
@@ -209,7 +215,10 @@ impl Hub {
                     detail: None,
                 };
                 match agent {
-                    AgentCli::ClaudeCode => state.claude = sessions,
+                    AgentCli::ClaudeCode => {
+                        state.claude = sessions;
+                        hooks::settle(&mut state);
+                    }
                     AgentCli::Codex => state.codex = sessions,
                 }
             }
@@ -284,6 +293,7 @@ impl Hub {
         {
             let mut state = self.lock();
             state.clients.remove(&id);
+            state.hooks.retain(|w| !w.is_of(id));
             for terminal in state.terminals.values_mut() {
                 terminal.viewers.remove(&id);
             }

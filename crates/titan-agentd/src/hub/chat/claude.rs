@@ -1,10 +1,8 @@
 //! The worker of one open Claude Code chat (docs/Decisiones/ADR-0012 §3):
 //! follows the session's local transcript, sends what the user writes at
 //! any moment of the session (ADR-0018, [`super::claude_send`]; only to
-//! background sessions), and holds the requests of the
-//! hooks (`titan-agentd hook`) until the user answers them in the chat.
-//! Without an answer the hook ends with no decision, and Claude Code shows
-//! its own dialog in the terminal.
+//! background sessions), and shows what the session asks the user
+//! ([`super::super::hooks`], which keeps it with the chat closed too).
 
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -15,10 +13,10 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use titan_agent_core::chat::claude::ClaudeChat;
-use titan_agent_core::chat::claude::hooks::{claude_menu, hook_output, hook_request, skill_front};
+use titan_agent_core::chat::claude::hooks::{claude_menu, skill_front};
 use titan_agent_core::chat::codex::answer_note;
 use titan_agent_core::chat::{
-    ChatAnswer, ChatItem, ChatItemKind, ChatRequest, ChatState, ChatStatus, clip_text,
+    ChatAnswer, ChatItem, ChatItemKind, ChatState, ChatStatus, clip_text,
 };
 use titan_agent_core::protocol::{ChatSendResult, ChatSnapshot, Event, SendOutcome};
 use titan_agent_core::session::{SessionKind, SessionState};
@@ -43,14 +41,6 @@ const LOCATE: Duration = Duration::from_secs(2);
 const SENT_GRACE: Duration = Duration::from_secs(10);
 /// Files given for `@`, at most.
 const FILES_LIMIT: usize = 20;
-
-/// A hook waiting for the user.
-struct Waiting {
-    request: ChatRequest,
-    input: Value,
-    client: u64,
-    reply: Sender<Option<Value>>,
-}
 
 /// The session a chat is of.
 pub(in crate::hub) struct Target {
@@ -86,8 +76,6 @@ struct Worker {
     found: bool,
     chat: ClaudeChat,
     state: ChatState,
-    waiting: Vec<Waiting>,
-    next_request: u64,
     sent: Option<Instant>,
 }
 
@@ -116,8 +104,6 @@ pub(super) fn run(
         partial: String::new(),
         found: false,
         chat: ClaudeChat::new(),
-        waiting: Vec::new(),
-        next_request: 1,
         sent: None,
     };
     worker.open();
@@ -135,8 +121,6 @@ pub(super) fn run(
             worker.follow();
         }
     }
-    // The hooks still waiting end without a decision.
-    worker.waiting.clear();
     hub.chat_worker_gone(&session, generation, None);
 }
 
@@ -243,6 +227,7 @@ impl Worker {
             None if self.reach != Reach::Closed => Reach::Asleep,
             None => Reach::Closed,
         };
+        let requests = self.hub.hook_requests(&self.session);
         let sending = self.sent.is_some_and(|at| at.elapsed() < SENT_GRACE);
         let (status, detail) = if !self.found {
             (
@@ -254,7 +239,7 @@ impl Worker {
                 ChatStatus::Unreadable,
                 Some("no se reconoce la transcripción de esta versión de Claude Code".into()),
             )
-        } else if !self.waiting.is_empty() {
+        } else if !requests.is_empty() {
             (ChatStatus::Waiting, None)
         } else {
             // `done` and `blocked` are how the last turn ended, not the end
@@ -284,7 +269,7 @@ impl Worker {
             session: self.session.clone(),
             status,
             queue: self.chat.queue(),
-            requests: self.waiting.iter().map(|w| w.request.clone()).collect(),
+            requests,
             detail,
         };
         if state != self.state {
@@ -332,60 +317,12 @@ impl Worker {
             Command::Files(query, reply) => {
                 let _ = reply.send(Ok(files_result(files(&self.target.cwd, &query))));
             }
-            Command::Hook(input, client, reply) => self.hook(input, client, reply),
-            Command::HookGone(client) => {
-                let before = self.waiting.len();
-                self.waiting.retain(|w| w.client != client);
-                if self.waiting.len() != before {
-                    self.restate();
-                }
-            }
             Command::Close => {}
         }
     }
 
-    fn hook(&mut self, input: Value, client: u64, reply: Sender<Option<Value>>) {
-        let Some((_, kind)) = hook_request(&input) else {
-            let _ = reply.send(None);
-            return;
-        };
-        let request = ChatRequest {
-            id: format!("hook-{}", self.next_request),
-            turn: String::new(),
-            kind,
-        };
-        self.next_request += 1;
-        self.hub.chat_broadcast(
-            &self.session,
-            Event::ChatRequest {
-                session: self.session.clone(),
-                request: request.clone(),
-            },
-        );
-        self.waiting.push(Waiting {
-            request,
-            input,
-            client,
-            reply,
-        });
-        self.restate();
-    }
-
     fn answer(&mut self, request: &str, answer: &ChatAnswer) -> Result<Value, Failure> {
-        let index = self
-            .waiting
-            .iter()
-            .position(|w| w.request.id == request)
-            .ok_or_else(|| {
-                (
-                    "request_gone",
-                    format!("la petición {request} ya no espera"),
-                )
-            })?;
-        let output =
-            hook_output(&self.waiting[index].input, answer).map_err(|e| ("bad_request", e))?;
-        let waiting = self.waiting.remove(index);
-        let _ = waiting.reply.send(output);
+        self.hub.answer_hook(&self.session, request, answer)?;
         let note = ChatItem {
             id: format!("note-{request}"),
             turn: String::new(),

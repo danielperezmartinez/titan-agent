@@ -73,7 +73,7 @@ stop() {
 # Scenes: name, description and the variables the window reads. Each scene
 # sets its own variables here, so a capture never depends on the caller's
 # shell splitting words.
-SCENES="inicio arrastrar arrastrado rueda-arbol rueda-chat barra-chat ancho menu-sesion menu-proyecto renombrar campo-markdown campo-deshacer terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho chat-desplegado chat-claude chat-plan chat-seleccion act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
+SCENES="inicio arrastrar arrastrado rueda-arbol rueda-chat barra-chat ancho menu-sesion menu-proyecto renombrar campo-markdown campo-deshacer terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho chat-desplegado chat-claude chat-plan chat-pregunta chat-seleccion act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
 
 # From the header of recetas to the upper half of titan-ssh (1440x900).
 # The pause lets the sessions arrive: before, the header is elsewhere.
@@ -124,7 +124,8 @@ describe() {
     chat-desplegado) echo "chat de Sol con el razonamiento y el diff desplegados (markdown)" ;;
     chat-claude) echo "chat de una sesión de Claude Code libre (transcripción inventada)" ;;
     chat-seleccion) echo "chat con texto seleccionado de varios bloques" ;;
-    chat-plan) echo "chat de Claude Code con un plan que espera (hook ExitPlanMode)" ;;
+    chat-pregunta) echo "pregunta de Claude Code que llegó con su chat cerrado" ;;
+    chat-plan) echo "chat de Claude Code con un plan que espera que llegó con su chat cerrado" ;;
     act-lista) echo "aviso [^] con una versión nueva lista (actualizar)" ;;
     act-estrecho) echo "aviso [^] con una versión lista en una ventana estrecha (1000x800)" ;;
     act-descarga) echo "aviso [^] descargando la versión nueva" ;;
@@ -184,8 +185,9 @@ scene_env() {
     chat-desplegado) scene_env hilo; export TITAN_AGENT_DEMO_EXPAND=1 ;;
     chat-claude) export TITAN_AGENT_SELECT="sincronizar hosts" ;;
     chat-seleccion) scene_env chat-claude; export TITAN_AGENT_DEMO_KEYS="{pause 2500}{down 440 216}{drag 440 300}{drag 560 480}{drag 440 640}{up 440 640}" ;;
-    # The hook is sent once the window has the chat open (ui).
-    chat-plan) scene_env chat-claude; DEMO_HOOK=plan ;;
+    # The hook is sent before the window has the chat open (ui).
+    chat-plan) export TITAN_AGENT_SELECT="maqueta del editor"; DEMO_HOOK=plan ;;
+    chat-pregunta) export TITAN_AGENT_SELECT="maqueta del editor"; DEMO_HOOK=pregunta ;;
     # The updater of the demo daemon is off (a build tree): the window shows
     # a fixed state of the notice instead.
     act-lista) export TITAN_AGENT_DEMO_UPDATE=ready ;;
@@ -258,10 +260,14 @@ ui() {
     nohup "$BIN/titan-agent" >"$DIR/ui.log" 2>&1 &
     echo $! >"$RUN/ui.pid"
     # A Claude Code hook as the session would send it (titan-agentd hook):
-    # it waits in the chat until it is answered or the chat closes.
+    # it waits until it is answered.
+    # The one of the scene before goes away first.
+    [ ! -f "$RUN/hook.pid" ] || kill "$(cat "$RUN/hook.pid")" 2>/dev/null || true
+    rm -f "$RUN/hook.pid"
     if [ -n "${DEMO_HOOK:-}" ]; then
-      (sleep 3; "$BIN/titan-agentd" hook --socket "$RUN/agentd.sock" \
-        <"$DIR/hook-$DEMO_HOOK.json" >>"$DIR/hook.log" 2>&1) &
+      "$BIN/titan-agentd" hook --socket "$RUN/agentd.sock" \
+        <"$DIR/hook-$DEMO_HOOK.json" >>"$DIR/hook.log" 2>&1 &
+      echo $! >"$RUN/hook.pid"
     fi
   )
 }

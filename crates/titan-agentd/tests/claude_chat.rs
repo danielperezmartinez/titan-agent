@@ -365,7 +365,7 @@ fn hooks_wait_for_the_chat_and_carry_the_answer() {
         "allow"
     );
 
-    let plan = json!({"session_id": ID, "hook_event_name": "PreToolUse",
+    let plan = json!({"session_id": ID, "hook_event_name": "PermissionRequest",
                       "tool_name": "ExitPlanMode", "tool_input": {"plan": "1. Paso"}});
     let mut waiting = hook(&c.fake, plan);
     let request = client.event("chat_request");
@@ -378,24 +378,56 @@ fn hooks_wait_for_the_chat_and_carry_the_answer() {
     );
     let output = hook_answer(&mut waiting);
     assert_eq!(
-        output["hookSpecificOutput"]["permissionDecisionReason"],
+        output["hookSpecificOutput"]["decision"]["message"],
         "Más corto"
     );
-
-    // A hook left waiting gets no decision when the chat closes.
-    let mut left = hook(&c.fake, permission("Bash", json!({"command": "ls"})));
-    client.event("chat_request");
-    client.request("chat_close", json!({"session": format!("cl:{ID}")}));
-    assert_eq!(hook_answer(&mut left), Value::Null);
 }
 
 #[test]
-fn the_hook_command_decides_nothing_without_a_chat() {
+fn a_request_waits_with_its_chat_closed() {
     let c = start();
-    let _client = c.fake.connect();
+    entry(&c.fake, json!({"status": "waiting", "state": "blocked"}));
+    let mut client = c.fake.connect();
+    open(&mut client);
+    let key = format!("cl:{ID}");
+    let mut bash = hook(&c.fake, permission("Bash", json!({"command": "ls"})));
+    let id = client.event("chat_request")["request"]["id"].clone();
+    client.request("chat_close", json!({"session": key}));
+    // Longer than the list is given to show the dialog.
+    std::thread::sleep(Duration::from_secs(7));
+    let snapshot = open(&mut client);
+    assert_eq!(snapshot["state"]["status"], "waiting");
+    assert_eq!(snapshot["state"]["requests"][0]["id"], id);
+    let answered = client.request(
+        "chat_answer",
+        json!({"session": key, "request": id, "answer": {"kind": "deny"}}),
+    );
+    assert!(answered.get("result").is_some(), "{answered}");
+    assert_eq!(
+        hook_answer(&mut bash)["hookSpecificOutput"]["decision"]["behavior"],
+        "deny"
+    );
+}
+
+#[test]
+fn a_request_answered_in_the_terminal_goes_away() {
+    let c = start();
+    entry(&c.fake, json!({"status": "waiting", "state": "blocked"}));
+    let mut client = c.fake.connect();
+    open(&mut client);
+    let mut bash = hook(&c.fake, permission("Bash", json!({"command": "ls"})));
+    client.state_with("waiting");
+    entry(&c.fake, json!({"status": "idle", "state": "done"}));
+    assert_eq!(hook_answer(&mut bash), Value::Null);
+    client.state_with("idle");
+}
+
+#[test]
+fn the_hook_command_decides_nothing_without_a_daemon() {
+    let c = start();
     let mut child = Command::new(env!("CARGO_BIN_EXE_titan-agentd"))
         .args(["hook", "--socket"])
-        .arg(c.fake.root.join("agentd.sock"))
+        .arg(c.fake.root.join("no-daemon.sock"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

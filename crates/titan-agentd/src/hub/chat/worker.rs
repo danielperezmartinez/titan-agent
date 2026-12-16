@@ -362,7 +362,7 @@ impl Worker {
                 let _ = reply.send(files.map_err(codex));
             }
             // Claude Code's only.
-            Command::Hook(..) | Command::HookGone(_) | Command::Close => {}
+            Command::Close => {}
         }
     }
 

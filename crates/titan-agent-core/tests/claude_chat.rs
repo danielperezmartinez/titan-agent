@@ -143,14 +143,15 @@ fn permission_hooks_are_requests_and_answers_are_decisions() {
     );
     assert!(matches!(hook_request(&edit).unwrap().1,
         RequestKind::Files { paths, diff, .. } if paths == ["/w/a.rs"] && diff.contains("-a\n+b")));
-    // The plan and the questions are never decided by PermissionRequest.
-    assert!(hook_request(&permission("ExitPlanMode", json!({"plan": "p"}))).is_none());
-    assert!(hook_request(&permission("AskUserQuestion", json!({}))).is_none());
+    // The hook of older sessions that runs before the dialog never waits.
+    let mut early = permission("ExitPlanMode", json!({"plan": "p"}));
+    early["hook_event_name"] = json!("PreToolUse");
+    assert!(hook_request(&early).is_none());
 }
 
 #[test]
 fn questions_are_answered_by_their_text() {
-    let input = json!({"session_id": "s-1", "hook_event_name": "PreToolUse",
+    let input = json!({"session_id": "s-1", "hook_event_name": "PermissionRequest",
         "tool_name": "AskUserQuestion", "tool_input": {"questions": [
             {"question": "¿Qué color?", "header": "Color", "multiSelect": false,
              "options": [{"label": "Rojo", "description": "cálido"},
@@ -164,8 +165,8 @@ fn questions_are_answered_by_their_text() {
     let out = hook_output(&input, &ChatAnswer::Answers { answers })
         .unwrap()
         .unwrap();
-    let specific = &out["hookSpecificOutput"];
-    assert_eq!(specific["permissionDecision"], "allow");
+    let specific = &out["hookSpecificOutput"]["decision"];
+    assert_eq!(specific["behavior"], "allow");
     assert_eq!(specific["updatedInput"]["answers"]["¿Qué color?"], "Azul");
     assert_eq!(
         specific["updatedInput"]["questions"][0]["header"], "Color",
@@ -175,7 +176,7 @@ fn questions_are_answered_by_their_text() {
 
 #[test]
 fn a_plan_is_rejected_with_a_reason_or_left_to_the_terminal() {
-    let input = json!({"session_id": "s-1", "hook_event_name": "PreToolUse",
+    let input = json!({"session_id": "s-1", "hook_event_name": "PermissionRequest",
         "tool_name": "ExitPlanMode", "tool_input": {"plan": "1. Paso"}});
     assert!(
         matches!(hook_request(&input).unwrap().1, RequestKind::Plan { plan } if plan == "1. Paso")
@@ -188,9 +189,9 @@ fn a_plan_is_rejected_with_a_reason_or_left_to_the_terminal() {
     )
     .unwrap()
     .unwrap();
-    assert_eq!(out["hookSpecificOutput"]["permissionDecision"], "deny");
+    assert_eq!(out["hookSpecificOutput"]["decision"]["behavior"], "deny");
     assert_eq!(
-        out["hookSpecificOutput"]["permissionDecisionReason"],
+        out["hookSpecificOutput"]["decision"]["message"],
         "Hazlo más corto"
     );
     assert_eq!(hook_output(&input, &ChatAnswer::Terminal).unwrap(), None);
@@ -211,10 +212,7 @@ fn settings_menu_and_skills() {
         serde_json::from_str(&hook_settings("'/bin/titan-agentd' hook --socket '/s'")).unwrap();
     let hook = &settings["hooks"]["PermissionRequest"][0]["hooks"][0];
     assert_eq!(hook["command"], "'/bin/titan-agentd' hook --socket '/s'");
-    assert_eq!(
-        settings["hooks"]["PreToolUse"][0]["matcher"],
-        "AskUserQuestion|ExitPlanMode"
-    );
+    assert!(settings["hooks"]["PreToolUse"].is_null());
     let menu = claude_menu(&[("equipo".into(), "Dirige el equipo".into())]);
     assert!(menu.iter().any(|e| e.label == "/compact"
         && matches!(&e.action, MenuAction::Terminal { text } if text == "/compact")));

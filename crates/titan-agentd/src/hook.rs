@@ -1,9 +1,9 @@
 //! `titan-agentd hook`: the command of titan-agent's Claude Code hooks
 //! (docs/Decisiones/ADR-0012 §3). Reads the hook's input from stdin, asks
 //! the daemon (request `hook`) and prints what the user answered in the
-//! chat. With no answer (the chat is not open, the daemon is not running,
-//! anything fails) it prints nothing and ends with 0: Claude Code then
-//! shows its own dialog. It never decides alone.
+//! chat. Claude Code shows its own dialog meanwhile (ADR-0020). With no
+//! answer (it was given in the terminal, the daemon is not running, anything
+//! fails) it prints nothing and ends with 0. It never decides alone.
 
 use std::io::Read;
 use std::path::Path;
@@ -25,14 +25,41 @@ pub fn run(socket: &Path) -> i32 {
     0
 }
 
+/// How long a daemon that went away (an update restarts it) is waited for.
+#[cfg(unix)]
+const BACK: std::time::Duration = std::time::Duration::from_secs(60);
+
 #[cfg(unix)]
 fn ask(socket: &Path, input: Value) -> Option<Value> {
+    use std::os::unix::net::UnixStream;
+    use std::time::{Duration, Instant};
+
+    let mut stream = UnixStream::connect(socket).ok()?;
+    loop {
+        if let Some(answer) = ask_once(stream, &input) {
+            return answer;
+        }
+        // The daemon ended without answering: asked again when it is back.
+        let left = Instant::now();
+        stream = loop {
+            std::thread::sleep(Duration::from_millis(500));
+            match UnixStream::connect(socket) {
+                Ok(stream) => break stream,
+                Err(_) if left.elapsed() < BACK => {}
+                Err(_) => return None,
+            }
+        };
+    }
+}
+
+/// `None`: the connection ended before the answer.
+#[cfg(unix)]
+fn ask_once(stream: std::os::unix::net::UnixStream, input: &Value) -> Option<Option<Value>> {
     use std::io::{BufRead, BufReader, Write};
 
     use crate::hub::HOOK_CLIENT;
     use serde_json::json;
 
-    let stream = std::os::unix::net::UnixStream::connect(socket).ok()?;
     let mut writer = stream.try_clone().ok()?;
     let protocol = titan_agent_core::protocol::PROTOCOL_VERSION;
     let hello = json!({"id": 1, "method": "hello",
@@ -42,14 +69,18 @@ fn ask(socket: &Path, input: Value) -> Option<Value> {
         .write_all(format!("{hello}\n{hook}\n").as_bytes())
         .ok()?;
     for line in BufReader::new(stream).lines() {
-        let message: Value = serde_json::from_str(&line.ok()?).ok()?;
+        let Ok(message) = serde_json::from_str::<Value>(&line.ok()?) else {
+            return Some(None);
+        };
         match message.get("id").and_then(Value::as_u64) {
-            Some(1) if message.get("error").is_some() => return None,
+            Some(1) if message.get("error").is_some() => return Some(None),
             Some(2) => {
-                return message
-                    .pointer("/result/output")
-                    .filter(|o| !o.is_null())
-                    .cloned();
+                return Some(
+                    message
+                        .pointer("/result/output")
+                        .filter(|o| !o.is_null())
+                        .cloned(),
+                );
             }
             _ => {}
         }
