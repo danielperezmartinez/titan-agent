@@ -5,7 +5,7 @@ Resumen: 'Archivar y recuperar sesiones de Claude Code y Codex desde la app, pan
 Decisiones: '[[ADR-0021 Archivar sesiones por la vía de cada CLI]] y [[Panel de detalle, parpadeo y sesiones archivadas]], propuestas hasta que el usuario las pruebe. Los límites de uso quedan fuera del panel por decisión del usuario.'
 Bloqueada: []
 Fecha de creación: 2026-12-16T19:23:00+01:00
-Última modificación: 2026-12-16T21:23:22+01:00
+Última modificación: 2026-12-16T22:50:00+01:00
 ---
 
 # Archivar sesiones, panel de detalle y parpadeo
@@ -41,4 +41,4 @@ Peticiones del usuario del 2026-12-16 para la 0.10.0, junto a
 
 ## Resultado
 
-Pendiente de integrar.
+Integrada en la rama `feat/v0.10.0`; falta la PR.

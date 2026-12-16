@@ -5,7 +5,7 @@ Resumen: 'Pegar o soltar imágenes en el campo de texto, en el chat y en «Nueva
 Decisiones: '[[ADR-0022 Imágenes adjuntas por la vía de cada CLI]] y [[Imágenes en el campo y en el mensaje]], propuestas hasta que el usuario las pruebe.'
 Bloqueada: []
 Fecha de creación: 2026-12-16T21:25:00+01:00
-Última modificación: 2026-12-16T21:25:00+01:00
+Última modificación: 2026-12-16T22:50:00+01:00
 ---
 
 # Pegar imágenes en el chat
@@ -51,4 +51,4 @@ Propuestas, sin acordar:
 
 ## Resultado
 
-Pendiente de integrar.
+Integrada en la rama `feat/v0.10.0`; falta la PR.
