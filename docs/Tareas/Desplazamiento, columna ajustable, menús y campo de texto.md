@@ -5,7 +5,7 @@ Resumen: 'Segunda tanda de ajustes sobre la canary: barras de desplazamiento, co
 Decisiones: '[[ADR-0019 Renombrar sesiones por la vía de cada CLI]] y [[Barras, divisor, menú contextual y markdown en el campo]], aceptadas tras la prueba del usuario, y [[ADR-0020 Permisos y preguntas de Claude Code que esperan en el chat]], propuesta hasta que la pruebe. El usuario pide reunirlo todo sin subirlo todavía (2026-12-16).'
 Bloqueada: []
 Fecha de creación: 2026-12-16T18:16:25+01:00
-Última modificación: 2026-12-16T18:36:22+01:00
+Última modificación: 2026-12-16T18:41:13+01:00
 ---
 
 # Desplazamiento, columna ajustable, menús y campo de texto
@@ -39,8 +39,8 @@ Peticiones del usuario del 2026-12-16 sobre la canary. Va en la misma PR que
   marcha por el daemon. La vía de una sesión en pausa (`--bg --resume` con
   `/rename`) se ha probado con el CLI, y en el daemon con un CLI simulado.
 - El renombrado de Codex (`thread/name/set`) no se ha probado con Codex real.
-- El código está en la rama local `canary` (build 6), y reunido con la bóveda en
-  `feat/v0.10.0`, sin subir.
+- Todo, código y bóveda, está en la rama `feat/v0.10.0`, subida sin PR por
+  decisión del usuario (2026-12-16). La canary lleva el mismo código (build 7).
 - El usuario prueba la build 6 y la da por buena (2026-12-16).
 - Permisos y preguntas en espera: tests del daemon, escenas `chat-plan` y
   `chat-pregunta`, y con Claude Code real una pregunta en modo auto, un permiso
