@@ -10,6 +10,7 @@ pub mod demo;
 pub mod keys;
 pub mod markdown;
 pub mod panes;
+pub mod pulse;
 pub mod reorder;
 pub mod scrollbar;
 pub mod selection;

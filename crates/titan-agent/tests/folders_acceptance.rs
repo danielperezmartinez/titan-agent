@@ -32,6 +32,7 @@ fn session(root: &str, name: &str) -> Session {
         dialog: false,
         stoppable: false,
         launched_here: false,
+        facts: Default::default(),
     }
 }
 

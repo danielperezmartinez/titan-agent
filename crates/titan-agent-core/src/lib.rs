@@ -1,9 +1,11 @@
 //! Shared protocol types and the session, project and event model of
 //! titan-agent. It must not depend on GPUI, the daemon or platform I/O.
 
+pub mod archive;
 pub mod channel;
 pub mod chat;
 pub mod discovery;
+pub mod facts;
 pub mod launch;
 pub mod monitor;
 pub mod project;

@@ -75,6 +75,7 @@ fn server_messages_round_trip() {
                 missing: true,
             }]),
             projects_error: None,
+            archived: Vec::new(),
         }),
         ServerMessage::Event(Event::TerminalClosed {
             terminal: "t3".into(),

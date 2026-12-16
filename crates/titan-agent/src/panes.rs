@@ -71,6 +71,23 @@ impl PaneSizes {
         self.0.remove(pane.name);
     }
 
+    /// Whether the user closed it.
+    pub fn closed(&self, pane: &Pane) -> bool {
+        self.0.contains_key(&closed_key(pane))
+    }
+
+    pub fn toggle(&mut self, pane: &Pane) {
+        let key = closed_key(pane);
+        if self.0.remove(&key).is_none() {
+            self.0.insert(key, 1.);
+        }
+    }
+
+    /// Whether it fits in a window of `window` pixels.
+    pub fn fits(pane: &Pane, window: f32) -> bool {
+        window - pane.rest >= pane.min
+    }
+
     /// The size to paint in a window of `window` pixels: the chosen one
     /// comes back when a window that was too small grows again.
     pub fn size(&self, pane: &Pane, window: f32) -> f32 {
@@ -78,6 +95,11 @@ impl PaneSizes {
         let chosen = self.0.get(pane.name).copied().unwrap_or(pane.default);
         chosen.clamp(pane.min, max)
     }
+}
+
+/// The file only has numbers: a closed pane is one more key in it.
+fn closed_key(pane: &Pane) -> String {
+    format!("{}-closed", pane.name)
 }
 
 #[cfg(test)]
@@ -104,6 +126,19 @@ mod tests {
         assert_eq!(PaneSizes::parse("{rota"), PaneSizes::default());
         sizes.reset(&PANE);
         assert_eq!(sizes.size(&PANE, 1440.), 340.);
+    }
+
+    #[test]
+    fn a_closed_pane_keeps_its_size() {
+        let mut sizes = PaneSizes::default();
+        sizes.set(&PANE, 400.);
+        sizes.toggle(&PANE);
+        assert!(PaneSizes::parse(&sizes.to_json()).closed(&PANE));
+        sizes.toggle(&PANE);
+        assert!(!sizes.closed(&PANE));
+        assert_eq!(sizes.size(&PANE, 1440.), 400.);
+        assert!(PaneSizes::fits(&PANE, 720.));
+        assert!(!PaneSizes::fits(&PANE, 719.));
     }
 
     #[test]

@@ -21,7 +21,7 @@ use crate::theme::{self, color, hairline};
 use super::reorder::{self, Dragged};
 use super::scrollbar::scrollbar;
 use super::splitter::splitter;
-use super::widgets::{agent_pill, caret, hover_enabled, marked, state_marker};
+use super::widgets::{agent_pill, caret, hover_enabled, marked, state_mark};
 use super::{MainView, Pending, Selection};
 
 /// The imported projects, as a list that can be reordered.
@@ -37,6 +37,10 @@ static COLUMN: Pane = Pane {
 };
 
 impl MainView {
+    pub(super) fn nav_width(&self) -> f32 {
+        self.panes.size(&COLUMN, self.viewport_w)
+    }
+
     pub(super) fn filter_key(
         &mut self,
         event: &KeyDownEvent,
@@ -271,7 +275,7 @@ impl MainView {
             cx,
         );
 
-        let width = self.panes.size(&COLUMN, self.viewport_w);
+        let width = self.nav_width();
         div()
             .relative()
             .w(px(width))
@@ -595,7 +599,7 @@ impl MainView {
                 let editing = field.is_some();
                 let sent = self.renames.sent(&key);
                 let name = sent.unwrap_or(crumb_name(&session.name, &session.project));
-                let dim = finished || sent.is_some();
+                let dim = finished || sent.is_some() || self.archiving.contains(&key);
                 div()
                     .id(id)
                     .flex()
@@ -631,11 +635,7 @@ impl MainView {
                     .when(!branch.is_empty(), |d| {
                         d.child(div().text_color(color(theme::STONE)).child(branch))
                     })
-                    .child(
-                        div()
-                            .text_color(color(theme::state_color(session.state)))
-                            .child(state_marker(session.state, self.now_ms)),
-                    )
+                    .child(state_mark(session.state, self.now_ms))
                     .child(match field {
                         Some(field) => div().flex_grow_1().min_w(px(0.)).child(field),
                         None => div()

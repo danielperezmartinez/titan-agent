@@ -2,6 +2,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::facts::SessionFacts;
+
 /// The official CLI used to run an agent session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -190,6 +192,9 @@ pub struct Session {
     /// Whether this daemon launched it from «Nueva sesión» (ADR-0016).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub launched_here: bool,
+    /// What the detail panel shows besides.
+    #[serde(default, skip_serializing_if = "SessionFacts::is_empty")]
+    pub facts: SessionFacts,
 }
 
 impl Session {

@@ -24,6 +24,10 @@ pub fn describe(request: &Request) -> Option<String> {
         Request::Stop { session } => format!("stop {session}"),
         // Not the name: the user wrote it.
         Request::SessionRename { session, .. } => format!("session_rename {session}"),
+        Request::SessionArchive { session, stop } => {
+            format!("session_archive {session} (stop {stop})")
+        }
+        Request::SessionRestore { session } => format!("session_restore {session}"),
         Request::OpenFolder { session } => format!("open_folder {session}"),
         Request::Launch { token, spec, .. } => {
             format!("launch {:?} {} (token {token})", spec.agent, spec.model)

@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use titan_agent_core::chat::ChatAnswer;
 use titan_agent_core::chat::codex::{ChatUpdate, CodexChat, codex_menu, skill_inputs};
+use titan_agent_core::facts::codex_context;
 use titan_agent_core::protocol::{ChatSendResult, ChatSnapshot, Event, SendOutcome};
 
 use super::super::Hub;
@@ -125,11 +126,17 @@ impl Worker {
         socket: &std::path::Path,
     ) -> Result<Worker, String> {
         let stream = UnixStream::connect(socket).map_err(|e| format!("Codex: {e}"))?;
+        // Short reads only once connected: a busy Codex may take longer than
+        // one to answer the handshake.
         stream
-            .set_read_timeout(Some(Duration::from_millis(10)))
+            .set_read_timeout(Some(Duration::from_secs(10)))
             .map_err(|e| e.to_string())?;
         let (socket, _) = tungstenite::client::client("ws://localhost/", stream)
             .map_err(|e| format!("handshake con Codex: {e}"))?;
+        socket
+            .get_ref()
+            .set_read_timeout(Some(Duration::from_millis(10)))
+            .map_err(|e| e.to_string())?;
         let mut worker = Worker {
             chat: CodexChat::new(&session, &thread),
             hub,
@@ -266,6 +273,14 @@ impl Worker {
             && thread == Some(self.thread.as_str())
         {
             let _ = self.refresh_queue();
+            return;
+        }
+        if message.get("method").and_then(Value::as_str) == Some("thread/tokenUsage/updated")
+            && thread == Some(self.thread.as_str())
+        {
+            if let Some(context) = message.get("params").and_then(codex_context) {
+                self.hub.set_context(&self.session, context);
+            }
             return;
         }
         for update in self.chat.apply(message) {

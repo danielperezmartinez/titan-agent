@@ -36,6 +36,9 @@ pub(super) enum Pending {
     Projects,
     /// `session_rename` of this session.
     Rename(String),
+    /// `session_archive` and `session_restore` of this session.
+    Archive(String),
+    Restore(String),
     /// An order from a context menu of the tree: an error is shown there.
     TreeOpen,
 }
@@ -82,6 +85,8 @@ impl MainView {
                 Some(Pending::ChatSend(key, text)) => self.chat_sent(&key, &text, None, cx),
                 Some(Pending::Projects) => self.tree_refused = None,
                 Some(Pending::Rename(key)) => self.renamed(&key, None),
+                Some(Pending::Archive(key)) => self.archived(&key, None),
+                Some(Pending::Restore(key)) => self.restored(&key, None),
                 Some(Pending::TreeOpen) => self.tree_refused = None,
                 Some(Pending::Open) | None => {}
             },
@@ -109,6 +114,8 @@ impl MainView {
                     Some(Pending::ChatSend(k, text)) => self.chat_sent(&k, &text, Some(error), cx),
                     Some(Pending::Projects) => self.tree_refused = Some(error.message),
                     Some(Pending::Rename(key)) => self.renamed(&key, Some(error.message)),
+                    Some(Pending::Archive(key)) => self.archived(&key, Some(error.message)),
+                    Some(Pending::Restore(key)) => self.restored(&key, Some(error.message)),
                     Some(Pending::TreeOpen) => self.tree_refused = Some(error.message),
                     // Sessions started working since the status: ask.
                     Some(Pending::UpdateApply) if error.code == "confirm_needed" => {
@@ -131,7 +138,9 @@ impl MainView {
                 terminals,
                 projects,
                 projects_error,
+                archived,
             }) => {
+                self.archived = archived;
                 self.projects = projects;
                 self.projects_error = projects_error;
                 self.daemon_terminals = terminals;
@@ -144,6 +153,7 @@ impl MainView {
                     self.body = settle(&self.body, self.director_tasks(key));
                 }
                 self.follow_launches(&launches, cx);
+                self.follow_restored(cx);
                 if let Some(fragment) = self.preselect.clone()
                     && let Some(key) = self
                         .sessions

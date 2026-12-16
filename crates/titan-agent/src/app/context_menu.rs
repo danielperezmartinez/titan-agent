@@ -55,6 +55,8 @@ impl ContextAction {
 pub(super) struct ContextMenu {
     at: Point<Pixels>,
     title: SharedString,
+    /// What to know before choosing, under the title.
+    note: Option<SharedString>,
     actions: Vec<ContextAction>,
     /// The action chosen with the arrows.
     index: Option<usize>,
@@ -71,10 +73,18 @@ impl MainView {
         self.context_menu = (!actions.is_empty()).then(|| ContextMenu {
             at,
             title: title.into(),
+            note: None,
             actions,
             index: None,
         });
         cx.notify();
+    }
+
+    /// Puts `note` in the menu just opened.
+    pub(super) fn context_menu_note(&mut self, note: impl Into<SharedString>) {
+        if let Some(menu) = self.context_menu.as_mut() {
+            menu.note = Some(note.into());
+        }
     }
 
     /// The keys of the open menu, before anything else sees them.
@@ -136,7 +146,10 @@ impl MainView {
                     .text_ellipsis()
                     .text_color(color(theme::MUTE))
                     .child(menu.title.clone()),
-            );
+            )
+            .when_some(menu.note.clone(), |d, note| {
+                d.child(div().px(px(8.)).pb(px(6.)).child(note))
+            });
         for (i, action) in menu.actions.iter().enumerate() {
             let act = action.act.clone();
             let apart = action.danger && i > 0 && !menu.actions[i - 1].danger;

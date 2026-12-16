@@ -45,6 +45,7 @@ fn session(id: &str, state: SessionState, since: Option<i64>) -> Session {
         dialog: false,
         stoppable: false,
         launched_here: false,
+        facts: Default::default(),
     }
 }
 

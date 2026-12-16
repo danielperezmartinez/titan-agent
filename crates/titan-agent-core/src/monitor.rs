@@ -586,6 +586,7 @@ mod tests {
             dialog: false,
             stoppable: false,
             launched_here: false,
+            facts: Default::default(),
         }
     }
 

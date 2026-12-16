@@ -309,6 +309,7 @@ impl LaunchSpec {
             dialog: false,
             stoppable: false,
             launched_here: true,
+            facts: Default::default(),
         }
     }
 

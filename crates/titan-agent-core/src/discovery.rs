@@ -77,6 +77,7 @@ fn claude_session(entry: &Value) -> Option<Session> {
         attach: background.then(|| vec!["claude".into(), "attach".into(), cli_id.clone()]),
         stoppable: background && state.is_live(),
         launched_here: false,
+        facts: Default::default(),
     })
 }
 
@@ -206,6 +207,7 @@ pub fn codex_session(thread: &Value, loaded: bool) -> Option<Session> {
         dialog: false,
         stoppable: state == SessionState::Working || state == SessionState::NeedsYou,
         launched_here: false,
+        facts: Default::default(),
     })
 }
 
