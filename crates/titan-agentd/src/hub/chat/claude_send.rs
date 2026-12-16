@@ -14,14 +14,14 @@ use super::Failure;
 use super::claude::Target;
 
 /// How long an attached terminal takes to be drawn and take keys.
-pub(super) const DRAWN: Duration = Duration::from_millis(1500);
+pub(in crate::hub) const DRAWN: Duration = Duration::from_millis(1500);
 /// How long `claude --bg --resume` may take to return.
 const WAKE_LIMIT: Duration = Duration::from_secs(45);
 
 /// `claude --bg --resume <id> -- "<text>"`: goes on with a session that has
 /// no process, with its own id and saved options. (`--resume` alone would
 /// tie it to the daemon's PTY.)
-pub(super) fn wake(program: &str, target: &Target, text: &str) -> Result<(), Failure> {
+pub(in crate::hub) fn wake(program: &str, target: &Target, text: &str) -> Result<(), Failure> {
     let args = ["--bg", "--resume", &target.id, "--", text].map(String::from);
     let output =
         run_once(program, &args, &target.cwd, WAKE_LIMIT).map_err(|(_, e)| ("send_failed", e))?;
@@ -36,7 +36,7 @@ pub(super) fn wake(program: &str, target: &Target, text: &str) -> Result<(), Fai
 }
 
 /// A `claude` attached to a background session in a PTY of the daemon.
-pub(super) struct Attached {
+pub(in crate::hub) struct Attached {
     child: Box<dyn portable_pty::Child + Send + Sync>,
     /// Kept open while the child lives.
     _master: Box<dyn portable_pty::MasterPty + Send>,
@@ -44,15 +44,19 @@ pub(super) struct Attached {
 }
 
 impl Attached {
-    pub(super) fn start(program: &str, args: &[String], cwd: &str) -> Result<Attached, Failure> {
+    pub(in crate::hub) fn start(
+        program: &str,
+        args: &[String],
+        cwd: &str,
+    ) -> Result<Attached, Failure> {
         spawn(program, args, Path::new(cwd)).map_err(|error| ("send_failed", error))
     }
 
-    pub(super) fn ended(&mut self) -> bool {
+    pub(in crate::hub) fn ended(&mut self) -> bool {
         matches!(self.child.try_wait(), Ok(Some(_)))
     }
 
-    pub(super) fn key(&mut self, bytes: &[u8]) {
+    pub(in crate::hub) fn key(&mut self, bytes: &[u8]) {
         let _ = self
             .writer
             .write_all(bytes)
@@ -62,7 +66,7 @@ impl Attached {
     /// Ctrl+Z detaches and exits with 0; the session goes on in the
     /// background. On its own thread, so that the chat goes on meanwhile,
     /// and more than once: a terminal that is not drawn yet misses it.
-    pub(super) fn leave(mut self) {
+    pub(in crate::hub) fn leave(mut self) {
         std::thread::spawn(move || {
             for _ in 0..8 {
                 self.key(b"\x1a");

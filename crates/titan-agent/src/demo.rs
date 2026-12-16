@@ -15,6 +15,8 @@ pub enum DemoStep {
     /// The left button of the mouse or a move with it pressed, at a point of
     /// the window in logical pixels.
     Mouse(MouseStep, f32, f32),
+    /// The wheel over a point: lines down (up when negative).
+    Wheel(f32, f32, f32),
     /// Wait before the next step.
     Pause(Duration),
 }
@@ -22,6 +24,8 @@ pub enum DemoStep {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MouseStep {
     Down,
+    /// The right button.
+    Right,
     Drag,
     Up,
 }
@@ -29,7 +33,8 @@ pub enum MouseStep {
 const WIDTH: std::ops::RangeInclusive<u32> = 640..=7680;
 const HEIGHT: std::ops::RangeInclusive<u32> = 480..=4320;
 const MAX_PAUSE_MS: u64 = 10_000;
-const NAMED_KEYS: [&str; 14] = [
+const NAMED_KEYS: [&str; 15] = [
+    "f2",
     "enter",
     "tab",
     "escape",
@@ -73,7 +78,10 @@ pub fn parse_size(text: &str) -> Result<(u32, u32), String> {
 /// Parses a key script: plain text is typed character by character,
 /// `{[ctrl-][alt-][shift-]key}` presses a named key or a single character,
 /// `{pause N}` waits N ms (0..=10000), `{down X Y}`, `{drag X Y}` and
-/// `{up X Y}` use the left button of the mouse at that point, and `{{` / `}}` type a brace.
+/// `{up X Y}` use the left button of the mouse at that point,
+/// `{right X Y}` clicks with the right one, `{wheel X Y N}`
+/// turns the wheel N lines down there (up when negative), and `{{` / `}}`
+/// type a brace.
 pub fn parse_keys(script: &str) -> Result<Vec<DemoStep>, String> {
     let mut steps = Vec::new();
     let mut chars = script.chars().peekable();
@@ -145,6 +153,7 @@ fn braced(inner: &str) -> Result<DemoStep, String> {
     }
     for (name, step) in [
         ("down ", MouseStep::Down),
+        ("right ", MouseStep::Right),
         ("drag ", MouseStep::Drag),
         ("up ", MouseStep::Up),
     ] {
@@ -155,6 +164,21 @@ fn braced(inner: &str) -> Result<DemoStep, String> {
                 .and_then(|(x, y)| Some(DemoStep::Mouse(step, number(x)?, number(y)?)))
                 .ok_or_else(|| format!("punto no válido: «{{{inner}}}» (se espera X Y)"));
         }
+    }
+    if let Some(wheel) = inner.strip_prefix("wheel ") {
+        let parts: Vec<&str> = wheel.split(' ').collect();
+        let parsed = match parts[..] {
+            [x, y, lines] => x.parse::<u16>().ok().zip(y.parse::<u16>().ok()).zip(
+                lines
+                    .parse::<i16>()
+                    .ok()
+                    .filter(|_| !lines.starts_with('+')),
+            ),
+            _ => None,
+        };
+        return parsed
+            .map(|((x, y), lines)| DemoStep::Wheel(x.into(), y.into(), lines.into()))
+            .ok_or_else(|| format!("rueda no válida: «{{{inner}}}» (se espera X Y LÍNEAS)"));
     }
     let unknown = || format!("tecla desconocida: «{{{inner}}}»");
     let mut modifiers = Modifiers::default();
@@ -214,6 +238,17 @@ mod tests {
             ]
         );
         for bad in ["{down 10}", "{drag -1 5}", "{up a b}", "{up 1 2 3}"] {
+            assert!(parse_keys(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_wheel_takes_a_point_and_lines() {
+        assert_eq!(
+            parse_keys("{wheel 10 20 -3}").unwrap(),
+            [DemoStep::Wheel(10., 20., -3.)]
+        );
+        for bad in ["{wheel 10 20}", "{wheel 10 20 +3}", "{wheel 1 2 3 4}"] {
             assert!(parse_keys(bad).is_err(), "{bad}");
         }
     }

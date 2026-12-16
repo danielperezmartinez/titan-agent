@@ -187,6 +187,19 @@ fn project_protocol_round_trips_and_accepts_legacy_sessions() {
             },
             json!({"method":"project_move","params":{"root":"/fixture/a"}}),
         ),
+        (
+            Request::ProjectOpen {
+                root: "/fixture/a".into(),
+            },
+            json!({"method":"project_open","params":{"root":"/fixture/a"}}),
+        ),
+        (
+            Request::SessionRename {
+                session: "cl:s1".into(),
+                name: "Otro nombre".into(),
+            },
+            json!({"method":"session_rename","params":{"session":"cl:s1","name":"Otro nombre"}}),
+        ),
     ] {
         assert_eq!(serde_json::to_value(&request).unwrap(), wire);
         assert_eq!(serde_json::from_value::<Request>(wire).unwrap(), request);

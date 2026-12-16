@@ -74,6 +74,13 @@ if [ "$1" = attach ]; then
     stty raw -echo
     key=$(dd bs=1 count=1 2>/dev/null | od -An -tx1 | tr -d ' ')
     [ "$key" = 1b ] && printf '{"type":"user","uuid":"stop","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}\n' >> "$(cat "$FIXTURE_ROOT/tpath")"
+    if [ "$key" = 15 ]; then
+        stty -raw icrnl -echo
+        read -r line
+        printf '%s\n' "$line" >> "$FIXTURE_ROOT/resume-calls"
+        sed "s|prueba|${line#/rename }|" "$FIXTURE_ROOT/agents.json" > "$FIXTURE_ROOT/agents.new"
+        mv "$FIXTURE_ROOT/agents.new" "$FIXTURE_ROOT/agents.json"
+    fi
     exit 0
 fi
 if [ "$1" = --resume ]; then
@@ -247,6 +254,50 @@ fn a_message_wakes_a_session_without_a_process() {
     assert_eq!(calls(&c), [format!("--bg --resume {ID} -- -Despierta")]);
     let item = client.event("chat_item");
     assert_eq!(item["item"]["text"], "-Despierta");
+}
+
+fn rename(client: &mut Client, name: &str) -> Value {
+    client.request(
+        "session_rename",
+        json!({"session": format!("cl:{ID}"), "name": name}),
+    )
+}
+
+#[test]
+fn a_running_session_is_renamed_in_its_terminal() {
+    let c = start();
+    let mut client = c.fake.connect();
+    open(&mut client);
+    let renamed = rename(&mut client, " Otro\nnombre ");
+    assert!(renamed.get("result").is_some(), "{renamed}");
+    assert_eq!(calls(&c), ["attach abcd1234", "/rename Otro nombre"]);
+    assert_eq!(rename(&mut client, " ")["error"]["code"], "bad_name");
+
+    // In a dialog the keys would answer it.
+    entry(
+        &c.fake,
+        json!({"status": "waiting", "state": "blocked", "waitingFor": "input needed"}),
+    );
+    client.state_with("waiting");
+    assert_eq!(rename(&mut client, "Más")["error"]["code"], "busy");
+    assert_eq!(calls(&c).len(), 2);
+}
+
+#[test]
+fn a_session_without_a_process_is_renamed_as_it_wakes() {
+    let c = start();
+    entry(
+        &c.fake,
+        json!({"pid": null, "status": null, "state": "blocked"}),
+    );
+    let mut client = c.fake.connect();
+    open(&mut client);
+    let renamed = rename(&mut client, "Dormida");
+    assert!(renamed.get("result").is_some(), "{renamed}");
+    assert_eq!(
+        calls(&c),
+        [format!("--bg --resume {ID} -- /rename Dormida")]
+    );
 }
 
 #[test]

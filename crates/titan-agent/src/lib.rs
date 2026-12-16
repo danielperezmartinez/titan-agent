@@ -3,10 +3,14 @@
 
 pub mod chat;
 pub mod composer;
+pub mod composer_marks;
 pub mod composer_menu;
 pub mod conversation;
 pub mod demo;
 pub mod keys;
 pub mod markdown;
+pub mod panes;
 pub mod reorder;
+pub mod scrollbar;
 pub mod selection;
+pub mod undo;

@@ -29,6 +29,7 @@ use crate::codex::{CodexClient, socket_path as codex_socket_path};
 
 mod chat;
 mod launch;
+mod rename;
 pub(crate) mod requests;
 mod terminals;
 mod threads;
@@ -427,6 +428,19 @@ impl Hub {
                     }
                 });
             }
+            Request::SessionRename { session, name } => {
+                let hub = Arc::clone(self);
+                std::thread::spawn(move || {
+                    let answer = hub.rename(&session, &name);
+                    if let Some(id) = id {
+                        let message = match answer {
+                            Ok(()) => ServerMessage::result(id, &serde_json::json!({})),
+                            Err((code, text)) => ServerMessage::error(id, code, text),
+                        };
+                        send_to(&hub.lock(), client, message);
+                    }
+                });
+            }
             Request::OpenFolder { session } => {
                 let cwd = self
                     .lock()
@@ -493,6 +507,28 @@ impl Hub {
                 if answer.is_ok() {
                     self.refresh_projects(&mut state);
                 }
+                if let Some(id) = id {
+                    reply(
+                        &state,
+                        match answer {
+                            Ok(()) => ServerMessage::result(id, &serde_json::json!({})),
+                            Err((code, text)) => ServerMessage::error(id, code, text),
+                        },
+                    );
+                }
+            }
+            Request::ProjectOpen { root } => {
+                let state = self.lock();
+                // Only a folder it already knows, never any path.
+                let known = state.projects.roots().contains(&root)
+                    || state.sessions.iter().any(|s| s.project_root == root);
+                let answer = if !known {
+                    Err(("unknown_project", format!("{root} no es un proyecto")))
+                } else if !Path::new(&root).is_dir() {
+                    Err(("open_failed", "la carpeta ya no existe".into()))
+                } else {
+                    open_folder(&root).map_err(|e| ("open_failed", e))
+                };
                 if let Some(id) = id {
                     reply(
                         &state,

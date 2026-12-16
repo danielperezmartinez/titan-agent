@@ -7,10 +7,11 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, ClickEvent, Context, Div, ElementId, FontWeight, KeyDownEvent, Role, SharedString,
-    Window, div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Div, ElementId, FontWeight, KeyDownEvent, MouseButton,
+    MouseDownEvent, Role, SharedString, Window, div, prelude::*, px,
 };
 use titan_agent::conversation::crumb_name;
+use titan_agent::panes::{Edge, Pane};
 use titan_agent::reorder::{Slot, landing};
 use titan_agent_core::protocol::Request;
 use titan_agent_core::tree::{NavRow, TreeRow, build_rows, project_tree};
@@ -18,11 +19,22 @@ use titan_agent_core::tree::{NavRow, TreeRow, build_rows, project_tree};
 use crate::theme::{self, color, hairline};
 
 use super::reorder::{self, Dragged};
+use super::scrollbar::scrollbar;
+use super::splitter::splitter;
 use super::widgets::{agent_pill, caret, hover_enabled, marked, state_marker};
 use super::{MainView, Pending, Selection};
 
 /// The imported projects, as a list that can be reordered.
 const PROJECTS: &str = "projects";
+
+/// The column; the conversation keeps 480 px at least.
+static COLUMN: Pane = Pane {
+    name: "projects",
+    default: 340.,
+    min: 240.,
+    max: 720.,
+    rest: 480.,
+};
 
 impl MainView {
     pub(super) fn filter_key(
@@ -175,7 +187,7 @@ impl MainView {
             .projects_error
             .clone()
             .map(|e| format!("no se puede leer la lista de proyectos: {e}"))
-            .or_else(|| self.projects_refused.clone());
+            .or_else(|| self.tree_refused.clone());
         let mut tree = div()
             .id("tree")
             .flex()
@@ -259,8 +271,10 @@ impl MainView {
             cx,
         );
 
+        let width = self.panes.size(&COLUMN, self.viewport_w);
         div()
-            .w(px(340.))
+            .relative()
+            .w(px(width))
             .flex_none()
             .flex()
             .flex_col()
@@ -301,8 +315,18 @@ impl MainView {
                             }),
                     ),
             )
-            .child(tree)
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_grow_1()
+                    .min_h(px(0.))
+                    .child(tree)
+                    .child(scrollbar("tree-scrollbar", &self.tree_scroll)),
+            )
             .children(self.failing_sources())
+            .child(splitter(cx.weak_entity(), &COLUMN, Edge::Right, width))
     }
 
     /// `[+] importar` of the title: the folder picker, then `project_add`.
@@ -415,6 +439,7 @@ impl MainView {
                 let import_root = root.clone();
                 let remove_root = root.clone();
                 let open_root = root.clone();
+                let menu_root = root.clone();
                 let id = ElementId::Name(SharedString::from(format!("p:{root}")));
                 let dragged = (imported && self.projects.is_some()).then(|| Dragged {
                     list: PROJECTS,
@@ -448,6 +473,12 @@ impl MainView {
                         this.select_project(open_root.clone());
                         cx.notify();
                     }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            this.project_menu(&menu_root, event.position, cx);
+                        }),
+                    )
                     .child("[#]")
                     .child(
                         div()
@@ -559,6 +590,12 @@ impl MainView {
                     12. + 8. * depth as f32
                 };
                 let id = ElementId::Name(SharedString::from(format!("s:{key}")));
+                let menu_key = key.clone();
+                let field = self.renames.field(&key);
+                let editing = field.is_some();
+                let sent = self.renames.sent(&key);
+                let name = sent.unwrap_or(crumb_name(&session.name, &session.project));
+                let dim = finished || sent.is_some();
                 div()
                     .id(id)
                     .flex()
@@ -581,8 +618,16 @@ impl MainView {
                     .text_size(px(13.))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.select_session(key.clone(), Some(window), cx);
+                        if this.renames.field(&key).is_none() {
+                            this.select_session(key.clone(), Some(window), cx);
+                        }
                     }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            this.session_menu(&menu_key, event.position, cx);
+                        }),
+                    )
                     .when(!branch.is_empty(), |d| {
                         d.child(div().text_color(color(theme::STONE)).child(branch))
                     })
@@ -591,17 +636,18 @@ impl MainView {
                             .text_color(color(theme::state_color(session.state)))
                             .child(state_marker(session.state, self.now_ms)),
                     )
-                    .child(
-                        div()
+                    .child(match field {
+                        Some(field) => div().flex_grow_1().min_w(px(0.)).child(field),
+                        None => div()
                             .flex_shrink(1.)
                             .min_w(px(0.))
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .text_color(color(if finished { theme::MUTE } else { theme::BODY }))
-                            .child(crumb_name(&session.name, &session.project).to_string()),
-                    )
-                    .when(director, |d| {
+                            .text_color(color(if dim { theme::MUTE } else { theme::BODY }))
+                            .child(name.to_string()),
+                    })
+                    .when(director && !editing, |d| {
                         d.child(
                             div()
                                 .flex_none()
@@ -609,7 +655,7 @@ impl MainView {
                                 .child("[*]"),
                         )
                     })
-                    .child(div().flex_grow_1())
+                    .when(!editing, |d| d.child(div().flex_grow_1()))
                     .child(agent_pill(session.agent, session.model.as_deref(), agent))
                     .into_any_element()
             }

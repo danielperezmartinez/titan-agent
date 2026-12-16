@@ -53,7 +53,7 @@ struct Waiting {
 }
 
 /// The session a chat is of.
-pub(super) struct Target {
+pub(in crate::hub) struct Target {
     /// The full session id (`claude --resume` needs it).
     pub id: String,
     /// The one `claude attach` takes.

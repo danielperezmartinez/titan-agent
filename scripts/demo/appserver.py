@@ -84,7 +84,7 @@ def answer(method, p):
         return {"data": [{"id": q["id"], "input": [{"type": "text", "text": q["text"]}]}
                          for q in t.get("queue", [])], "nextCursor": None}
     if method in ("thread/unsubscribe", "thread/queue/add", "thread/queue/delete",
-                  "turn/interrupt", "thread/settings/update", "thread/compact/start"):
+                  "turn/interrupt", "thread/name/set", "thread/settings/update", "thread/compact/start"):
         return {}
     raise KeyError(f"method not served by the demo: {method}")
 

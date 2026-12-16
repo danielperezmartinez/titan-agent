@@ -22,6 +22,8 @@ pub fn describe(request: &Request) -> Option<String> {
         Request::Detach { terminal } => format!("detach {terminal}"),
         Request::CloseTerminal { terminal } => format!("close_terminal {terminal}"),
         Request::Stop { session } => format!("stop {session}"),
+        // Not the name: the user wrote it.
+        Request::SessionRename { session, .. } => format!("session_rename {session}"),
         Request::OpenFolder { session } => format!("open_folder {session}"),
         Request::Launch { token, spec, .. } => {
             format!("launch {:?} {} (token {token})", spec.agent, spec.model)
@@ -34,6 +36,7 @@ pub fn describe(request: &Request) -> Option<String> {
         Request::UpdateDismiss => "update_dismiss".into(),
         Request::ProjectAdd { path } => format!("project_add {path}"),
         Request::ProjectRemove { root } => format!("project_remove {root}"),
+        Request::ProjectOpen { root } => format!("project_open {root}"),
         Request::ProjectMove { root, before } => match before {
             Some(before) => format!("project_move {root} before {before}"),
             None => format!("project_move {root} to the end"),

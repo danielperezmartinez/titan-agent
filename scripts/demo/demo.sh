@@ -73,7 +73,7 @@ stop() {
 # Scenes: name, description and the variables the window reads. Each scene
 # sets its own variables here, so a capture never depends on the caller's
 # shell splitting words.
-SCENES="inicio arrastrar arrastrado terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho chat-desplegado chat-claude chat-plan chat-seleccion act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
+SCENES="inicio arrastrar arrastrado rueda-arbol rueda-chat barra-chat ancho menu-sesion menu-proyecto renombrar campo-markdown campo-deshacer terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho chat-desplegado chat-claude chat-plan chat-seleccion act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
 
 # From the header of recetas to the upper half of titan-ssh (1440x900).
 # The pause lets the sessions arrive: before, the header is elsewhere.
@@ -84,6 +84,15 @@ describe() {
     inicio) echo "árbol de proyectos importados (uno sin sesiones, uno borrado) y otras carpetas" ;;
     arrastrar) echo "árbol con recetas a medio arrastrar sobre titan-ssh: línea de destino y etiqueta" ;;
     arrastrado) echo "árbol tras soltar recetas encima de titan-ssh" ;;
+    rueda-arbol) echo "árbol más alto que la ventana, bajado con la rueda" ;;
+    rueda-chat) echo "chat largo subido con la rueda desde el final" ;;
+    barra-chat) echo "chat movido arrastrando su barra de desplazamiento" ;;
+    ancho) echo "columna de proyectos ensanchada arrastrando su borde" ;;
+    menu-sesion) echo "menú contextual de una sesión de Claude Code" ;;
+    menu-proyecto) echo "menú contextual de un proyecto importado" ;;
+    renombrar) echo "nombre de una sesión en edición en su fila (F2)" ;;
+    campo-markdown) echo "campo con listas, números, cita, código y negrita" ;;
+    campo-deshacer) echo "campo tras escribir dos palabras y pegar, y deshacer una" ;;
     terminal) echo "terminal de la sesión del director (claude attach falso)" ;;
     filtro) echo "árbol filtrado por «sftp»" ;;
     nueva) echo "nueva sesión con un encargo escrito" ;;
@@ -134,6 +143,15 @@ scene_env() {
     inicio) ;;
     arrastrar) export TITAN_AGENT_DEMO_KEYS="$DRAG_RECETAS" ;;
     arrastrado) export TITAN_AGENT_DEMO_KEYS="$DRAG_RECETAS{up 120 190}" ;;
+    rueda-arbol) export TITAN_AGENT_DEMO_SIZE=1100x560 TITAN_AGENT_DEMO_KEYS="{pause 3000}{wheel 120 400 9}" ;;
+    rueda-chat) scene_env chat-claude; export TITAN_AGENT_DEMO_SIZE=1100x640 TITAN_AGENT_DEMO_KEYS="{pause 3000}{wheel 700 300 -12}" ;;
+    barra-chat) scene_env chat-claude; export TITAN_AGENT_DEMO_SIZE=1100x640 TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 1094 500}{drag 1094 400}{drag 1094 200}" ;;
+    ancho) export TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 340 400}{drag 400 400}{drag 520 400}" ;;
+    menu-sesion) scene_env chat-claude; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{right 120 380}{down}" ;;
+    menu-proyecto) export TITAN_AGENT_DEMO_KEYS="{pause 3000}{right 120 202}" ;;
+    renombrar) scene_env chat-claude; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{f2}hosts de casa" ;;
+    campo-markdown) scene_env chat-claude; export TITAN_AGENT_DEMO_KEYS="{pause 3000}Cambia **solo esto** en \`hosts.rs\`:{shift-enter}- el orden de la lista, que ahora depende de cómo se guardó el fichero la última vez y por eso baila{shift-enter}{tab}los alias{shift-enter}{shift-tab}el máximo{shift-enter}{shift-enter}1. primero los tests{shift-enter}luego el código{shift-enter}{shift-enter}> sin tocar el servidor" ;;
+    campo-deshacer) scene_env chat-claude; export TITAN_AGENT_DEMO_KEYS="{pause 3000}uno dos tres{ctrl-z}{ctrl-z}{ctrl-shift-z}" ;;
     terminal) export TITAN_AGENT_SELECT="sftp renombrar" ;;
     filtro) export TITAN_AGENT_FILTER="sftp" ;;
     nueva) export TITAN_AGENT_NEW=1 TITAN_AGENT_DEMO_BRIEF="Añade la orden rename al explorador SFTP.\nSi el destino existe, error claro sin tocar nada." ;;

@@ -50,6 +50,12 @@ fn mouse_event(step: MouseStep, position: gpui::Point<gpui::Pixels>) -> gpui::Pl
             click_count: 1,
             ..Default::default()
         }),
+        MouseStep::Right => gpui::PlatformInput::MouseDown(gpui::MouseDownEvent {
+            button: gpui::MouseButton::Right,
+            position,
+            click_count: 1,
+            ..Default::default()
+        }),
         MouseStep::Drag => gpui::PlatformInput::MouseMove(gpui::MouseMoveEvent {
             position,
             pressed_button: Some(button),
@@ -85,6 +91,20 @@ fn play_keys(window: gpui::AnyWindowHandle, steps: Vec<DemoStep>, cx: &mut App) 
                         return;
                     }
                     // A frame in between: the next event sees its effect.
+                    timer(cx, 60).await;
+                }
+                DemoStep::Wheel(x, y, lines) => {
+                    let event = gpui::PlatformInput::Scroll(gpui::ScrollEvent {
+                        position: gpui::point(px(x), px(y)),
+                        delta: gpui::ScrollDelta::Lines(gpui::point(0., -lines)),
+                        ..Default::default()
+                    });
+                    let sent = cx.update_window(window, |_, window, cx| {
+                        window.dispatch_event(event, cx);
+                    });
+                    if sent.is_err() {
+                        return;
+                    }
                     timer(cx, 60).await;
                 }
                 DemoStep::Key(keystroke) => {

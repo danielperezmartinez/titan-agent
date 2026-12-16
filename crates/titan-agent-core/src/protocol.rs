@@ -99,6 +99,11 @@ pub enum Request {
     CloseTerminal { terminal: String },
     /// Stop the session with its CLI's official command.
     Stop { session: String },
+    /// Give the session another name with its CLI's official way. Answered
+    /// with `{}` once the CLI has it; errors `unknown_session`, `bad_name`,
+    /// `busy` (a dialog waits), `unsupported` (a session of another
+    /// terminal) and `rename_failed`.
+    SessionRename { session: String, name: String },
     /// Open the session's working folder in the file manager.
     OpenFolder { session: String },
     /// Launch a new session with the official CLI (ADR-0016). `token` is
@@ -135,6 +140,10 @@ pub enum Request {
     /// Forget an imported project; its folder is never touched. Answered
     /// with `{}`, also when it was not imported.
     ProjectRemove { root: String },
+    /// Open the folder of a project the daemon knows (imported or with
+    /// sessions) in the file manager. Answered with `{}`; errors
+    /// `unknown_project` and `open_failed`.
+    ProjectOpen { root: String },
     /// Put an imported project right before another one, or last without
     /// `before` (ADR-0017). Answered with `{}`; errors `unknown_project`
     /// (either is not imported) and `config_error`.

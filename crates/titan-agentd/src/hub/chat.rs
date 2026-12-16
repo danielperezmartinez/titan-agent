@@ -18,9 +18,9 @@ use titan_agent_core::session::AgentCli;
 use super::{Hub, send_to};
 
 #[cfg(unix)]
-mod claude;
+pub(super) mod claude;
 #[cfg(unix)]
-mod claude_send;
+pub(super) mod claude_send;
 #[cfg(unix)]
 mod worker;
 

@@ -257,6 +257,12 @@ impl CodexClient {
         Ok(parse_codex_rate_limits(&result))
     }
 
+    /// Gives a thread its name.
+    pub fn rename(&mut self, thread: &str, name: &str) -> Result<(), String> {
+        self.request("thread/name/set", json!({"threadId": thread, "name": name}))
+            .map(|_| ())
+    }
+
     /// Interrupts the turn in progress of a thread, if there is one.
     pub fn interrupt(&mut self, thread: &str) -> Result<bool, String> {
         let turns = self.request("thread/turns/list", json!({"threadId": thread, "limit": 1}))?;
@@ -295,6 +301,10 @@ impl CodexClient {
 
     pub fn quotas(&mut self) -> Result<Vec<Quota>, String> {
         Ok(Vec::new())
+    }
+
+    pub fn rename(&mut self, _thread: &str, _name: &str) -> Result<(), String> {
+        Err("el daemon de Codex aún no se lee en Windows".into())
     }
 
     pub fn interrupt(&mut self, _thread: &str) -> Result<bool, String> {

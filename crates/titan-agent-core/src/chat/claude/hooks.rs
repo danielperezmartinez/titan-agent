@@ -216,6 +216,15 @@ pub fn claude_menu(skills: &[(String, String)]) -> Vec<MenuEntry> {
             },
         })
         .collect();
+    // The window does this one by itself (`session_rename`).
+    entries.push(MenuEntry {
+        label: "/rename".into(),
+        description: "cambiar el nombre de la sesión".into(),
+        group: "comandos".into(),
+        action: MenuAction::Insert {
+            text: "/rename ".into(),
+        },
+    });
     let mut seen = Vec::new();
     for (name, description) in skills {
         if name.is_empty() || seen.contains(name) {
