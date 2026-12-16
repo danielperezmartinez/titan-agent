@@ -1,13 +1,13 @@
 ---
 Nombre: Barras, divisor, menú contextual y markdown en el campo
-Estado: Propuesta
+Estado: Aceptada
 Ámbito: Componente
 Resumen: 'Barra de desplazamiento visible en el árbol y en la conversación, columna de proyectos que se ensancha arrastrando su borde, menú contextual común con clic derecho y campo de texto que muestra el markdown con su aspecto sin cambiar lo escrito.'
 Decisión: Piezas comunes para desplazar, cambiar de tamaño y actuar con el clic derecho, y markdown visible en el campo.
 Reemplaza: []
 Reemplazada por: []
 Fecha de creación: 2026-12-16T18:16:25+01:00
-Última modificación: 2026-12-16T18:16:25+01:00
+Última modificación: 2026-12-16T18:36:22+01:00
 ---
 
 # Barras, divisor, menú contextual y markdown en el campo

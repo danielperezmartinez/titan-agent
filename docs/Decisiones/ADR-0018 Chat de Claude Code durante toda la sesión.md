@@ -1,14 +1,14 @@
 ---
 Nombre: Chat de Claude Code durante toda la sesión
 Número: 18
-Estado: Propuesta
+Estado: Aceptada
 Resumen: 'El chat de una sesión en segundo plano de Claude Code admite mensajes en cualquier momento: libre, a mitad de turno (Claude lo recoge sin parar, como al teclear en su terminal) y sin proceso (`claude --bg --resume` la despierta). También detiene el turno, con un Esc en un `claude attach` propio. Cambia dos puntos de ADR-0012: que con un turno en curso no se enviaba, y que `done` o `blocked` contaban como el fin de la sesión.'
 Decisión: Enviar siempre por `claude --resume`, salvo con un diálogo abierto o en sesiones interactivas de otro terminal; despertar con `claude --bg --resume`; detener con Esc por `claude attach`.
 Consecuencias: Un mensaje a mitad de turno dirige el turno en curso, como en el terminal. Las sesiones interactivas de otro terminal siguen siendo de solo lectura. Aprobar un plan y responder un diálogo abierto antes que el chat siguen en el terminal.
 Reemplaza: []
 Reemplazada por: []
 Fecha de creación: 2026-12-16T17:00:00+01:00
-Última modificación: 2026-12-16T17:00:00+01:00
+Última modificación: 2026-12-16T18:36:22+01:00
 ---
 
 # ADR-0018 · Chat de Claude Code durante toda la sesión
@@ -71,5 +71,6 @@ usuario y usa el binario oficial.
 - Negativas / compromisos:
   - un mensaje a mitad de turno puede cambiar lo que Claude está haciendo;
   - los permisos y preguntas que salen con el chat de esa sesión cerrado se
-    siguen respondiendo en el terminal;
+    siguen respondiendo en el terminal (resuelto en
+    [[ADR-0020 Permisos y preguntas de Claude Code que esperan en el chat|ADR-0020]]);
   - depende de más formatos internos (`queue-operation`, `queued_command`).

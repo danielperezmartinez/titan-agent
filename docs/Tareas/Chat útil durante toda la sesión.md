@@ -5,7 +5,7 @@ Resumen: Que se pueda trabajar desde el chat toda la sesión, que la conversaci�
 Decisiones: '[[ADR-0018 Chat de Claude Code durante toda la sesión]] y [[Conversación con el aspecto de Claude Code]], propuestas hasta que el usuario las pruebe en la canary.'
 Bloqueada: []
 Fecha de creación: 2026-12-16T17:00:00+01:00
-Última modificación: 2026-12-16T17:00:00+01:00
+Última modificación: 2026-12-16T18:36:22+01:00
 ---
 
 # Chat útil durante toda la sesión
@@ -30,7 +30,8 @@ orden manual de proyectos, que hace otra sesión en paralelo.
   `cargo test --workspace` en verde; capturas del kit de demo.
 - Con Claude Code 2.1.348 real y una sesión desechable: mensajes con la sesión
   libre, a mitad de turno y en pausa, y un turno detenido.
-- Falta: la prueba del usuario en la canary, la PR y su CI.
+- El usuario lo prueba en la canary y lo da por bueno (2026-12-16).
+- Falta: la PR y su CI.
 
 ## Resultado
 

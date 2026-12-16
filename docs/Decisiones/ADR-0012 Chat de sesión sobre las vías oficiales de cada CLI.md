@@ -8,7 +8,7 @@ Consecuencias: Desaparece el «active writer» con titan-team solo si titan-team
 Reemplaza: []
 Reemplazada por: []
 Fecha de creación: 2026-11-17T23:15:00+01:00
-Última modificación: 2026-11-17T23:40:00+01:00
+Última modificación: 2026-12-16T18:36:22+01:00
 ---
 
 # ADR-0012 · Chat de sesión sobre las vías oficiales de cada CLI
@@ -231,7 +231,10 @@ equipo, y el mismo protocolo del daemon lo llevará a titan-ssh.
     (`AskUserQuestion`, `ExitPlanMode`) y `Elicitation`;
   - el hook pregunta al daemon y espera la respuesta del chat;
   - **si el chat de esa sesión no está abierto, o se agota el tiempo,
-    termina sin decidir** y el diálogo sale en el terminal como siempre;
+    termina sin decidir** y el diálogo sale en el terminal como siempre
+    (desde la 0.10.0 espera también con el chat cerrado, y todo va por
+    `PermissionRequest`:
+    [[ADR-0020 Permisos y preguntas de Claude Code que esperan en el chat|ADR-0020]]);
   - nunca decide solo.
 - **Qué sesiones llevan los hooks**:
   - las que lanza la app los llevan siempre, y se ven en el comando exacto

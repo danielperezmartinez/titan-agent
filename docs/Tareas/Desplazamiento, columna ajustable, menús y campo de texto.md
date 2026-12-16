@@ -2,10 +2,10 @@
 Nombre: Desplazamiento, columna ajustable, menús y campo de texto
 Estado: En curso
 Resumen: 'Segunda tanda de ajustes sobre la canary: barras de desplazamiento, columna de proyectos ajustable con una pieza reutilizable, menú contextual en sesiones y proyectos con renombrar, y las funciones básicas de edición en el campo de texto. Reúne en una rama los trabajos que irán en la misma PR.'
-Decisiones: '[[ADR-0019 Renombrar sesiones por la vía de cada CLI]] y [[Barras, divisor, menú contextual y markdown en el campo]], propuestas hasta que el usuario las pruebe. El usuario pide reunirlo todo sin subirlo todavía (2026-12-16).'
+Decisiones: '[[ADR-0019 Renombrar sesiones por la vía de cada CLI]] y [[Barras, divisor, menú contextual y markdown en el campo]], aceptadas tras la prueba del usuario, y [[ADR-0020 Permisos y preguntas de Claude Code que esperan en el chat]], propuesta hasta que la pruebe. El usuario pide reunirlo todo sin subirlo todavía (2026-12-16).'
 Bloqueada: []
 Fecha de creación: 2026-12-16T18:16:25+01:00
-Última modificación: 2026-12-16T18:16:25+01:00
+Última modificación: 2026-12-16T18:36:22+01:00
 ---
 
 # Desplazamiento, columna ajustable, menús y campo de texto
@@ -25,6 +25,8 @@ Peticiones del usuario del 2026-12-16 sobre la canary. Va en la misma PR que
 - Clic derecho en una sesión o un proyecto ofrece sus acciones, y una sesión se
   puede renombrar sin ir al terminal.
 - El campo deshace, rehace y muestra las listas.
+- Los permisos y preguntas de Claude Code esperan en el chat de su sesión aunque
+  se mire otra.
 - El usuario lo da por bueno en la canary, y la PR queda integrada.
 
 ## Verificación
@@ -39,7 +41,11 @@ Peticiones del usuario del 2026-12-16 sobre la canary. Va en la misma PR que
 - El renombrado de Codex (`thread/name/set`) no se ha probado con Codex real.
 - El código está en la rama local `canary` (build 6), y reunido con la bóveda en
   `feat/v0.10.0`, sin subir.
-- Falta: la prueba del usuario, acordar la versión (propuesta, 0.10.0), la PR y su
+- El usuario prueba la build 6 y la da por buena (2026-12-16).
+- Permisos y preguntas en espera: tests del daemon, escenas `chat-plan` y
+  `chat-pregunta`, y con Claude Code real una pregunta en modo auto, un permiso
+  con el daemon reiniciado a mitad y otro respondido en el terminal.
+- Falta: la prueba del usuario de lo último, acordar la versión (propuesta, 0.10.0), la PR y su
   CI.
 
 ## Resultado

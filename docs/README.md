@@ -407,7 +407,7 @@ probar algo (la app, el daemon o una CLI) gastan lo mínimo de los límites de u
 | --- | --- | --- |
 | Claude Code | Haiku: `--model haiku --effort low` | `low` |
 | Codex | Luna: `-m gpt-6-luna -c model_reasoning_effort=low` | `low` |
-| agy | Flash, con el nombre que dé `agy models` | el más bajo |
+| agy | Gemini 4 Neon: `--model gemini-4-neon-low` (`agy models` ya no ofrece Flash) | `low` |
 
 - El modelo y el esfuerzo se ponen **siempre**, también al reanudar
   (`claude --bg --resume <id> --model haiku --effort low`).

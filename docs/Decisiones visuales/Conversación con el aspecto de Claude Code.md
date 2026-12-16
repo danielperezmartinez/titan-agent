@@ -1,13 +1,13 @@
 ---
 Nombre: Conversación con el aspecto de Claude Code
-Estado: Propuesta
+Estado: Aceptada
 Ámbito: Componente
 Resumen: 'La conversación se lee como en el terminal de Claude Code: una línea vacía entre bloques, los saltos de línea del agente tal cual, los mensajes del usuario en una banda tras `❯`, el texto y las herramientas tras `●`, y la salida bajo `⎿`, plegada a unas líneas. Todo el texto se puede seleccionar y copiar.'
 Decisión: Aspecto del terminal de Claude Code para la conversación de los dos agentes, con texto seleccionable.
 Reemplaza: []
 Reemplazada por: []
 Fecha de creación: 2026-12-16T17:00:00+01:00
-Última modificación: 2026-12-16T17:00:00+01:00
+Última modificación: 2026-12-16T18:36:22+01:00
 ---
 
 # Conversación con el aspecto de Claude Code

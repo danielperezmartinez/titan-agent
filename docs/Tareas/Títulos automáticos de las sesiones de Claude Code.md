@@ -5,7 +5,7 @@ Resumen: 'Las sesiones lanzadas desde la app llevan el título que escribe Claud
 Decisiones: 'No se pasa `-n` a `claude --bg`. Hasta que llega el título se ve el inicio del encargo (60 caracteres). El prefijo «<proyecto>: » se oculta al pintar, también en las sesiones antiguas y en las nombradas a mano.'
 Bloqueada: []
 Fecha de creación: 2026-12-16T17:05:00+01:00
-Última modificación: 2026-12-16T17:05:00+01:00
+Última modificación: 2026-12-16T18:36:22+01:00
 ---
 
 # Títulos automáticos de las sesiones de Claude Code
@@ -33,7 +33,8 @@ nombre puesto Claude Code no escribe su propio título.
   de la demo (`directora`, `lanzar`).
 - Canary build 5 (rama local `feat/titulos-sesion`), junto con el orden manual
   de proyectos y el chat continuo.
-- Pendiente: prueba del usuario en la canary y PR.
+- El usuario lo prueba en la canary y lo da por bueno (2026-12-16).
+- Falta: la PR y su CI.
 
 ## Resultado
 

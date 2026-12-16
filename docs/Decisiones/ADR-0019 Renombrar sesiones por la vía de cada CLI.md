@@ -1,14 +1,14 @@
 ---
 Nombre: Renombrar sesiones por la vía de cada CLI
 Número: 19
-Estado: Propuesta
+Estado: Aceptada
 Resumen: 'La app renombra una sesión pidiéndoselo a su CLI, que guarda el nombre: `/rename` en Claude Code y `thread/name/set` en Codex. Con una sesión de Claude Code en marcha, el daemon teclea el comando en un `claude attach` propio, una excepción a ADR-0018, donde Esc era la única tecla que se mandaba.'
 Decisión: Renombrar con `/rename` o `thread/name/set`; en una sesión de Claude Code en marcha, tecleándolo en un `claude attach` propio.
 Consecuencias: El nombre es el mismo en la app y en el terminal. Un borrador a medio escribir en el terminal de esa sesión se quita del campo. Depende de cómo pinta Claude Code su terminal.
 Reemplaza: []
 Reemplazada por: []
 Fecha de creación: 2026-12-16T18:17:00+01:00
-Última modificación: 2026-12-16T18:17:00+01:00
+Última modificación: 2026-12-16T18:36:22+01:00
 ---
 
 # ADR-0019 · Renombrar sesiones por la vía de cada CLI
