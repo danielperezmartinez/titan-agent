@@ -1,11 +1,11 @@
 ---
 Nombre: DANI, REVÍSALO - Prompt de la revisión semanal de las CLI
 Estado: Pendiente
-Resumen: 'PARA DANI, el 2026-12-17: leer y corregir el prompt de la tarea programada que revisa cada semana las novedades de Claude Code y Codex, y decidir dónde se programa.'
+Resumen: 'PARA DANI, el 2026-12-17: probar la canary #9 (0.10.0) y leer y corregir el prompt de la tarea programada que revisa cada semana las novedades de Claude Code y Codex, y decidir dónde se programa.'
 Decisiones: ''
 Bloqueada: []
 Fecha de creación: 2026-12-16T22:50:00+01:00
-Última modificación: 2026-12-16T22:50:00+01:00
+Última modificación: 2026-12-16T23:05:00+01:00
 ---
 
 # DANI, REVÍSALO - Prompt de la revisión semanal de las CLI
@@ -18,7 +18,35 @@ decide lo que falta. Todavía no hay nada programado.
 Sale de [[Paridad del chat con cada CLI y su mantenimiento]]. Ya acordaste que la
 revisión sea semanal y que solo informe.
 
-## Qué decidir
+## Pruebas de la 0.10.0 en la canary #9
+
+Ábrela con `titan-agent-canary`, o pulsa «reiniciar» si ya está abierta. Si algo va
+mal, `scripts/canary.sh anterior` vuelve a la #8.
+
+- [ ] **Recuperar una sesión archivada:** en el resumen de titan-agent, al final,
+  recupera una de las tres archivadas el 2026-12-16 (p. ej. «Pegado de imágenes en el
+  chat»). Debe conservar la conversación. Saldrá como «te necesita» hasta que le
+  escribas.
+- [ ] **Archivar:** vuelve a archivarla con clic derecho. Debe salir de la lista y
+  quedar en «archivadas».
+- [ ] **Panel derecho:** se abre y se cierra con `[i] detalle`, cambia de ancho
+  arrastrando el borde, y el contexto usado cuadra.
+- [ ] **Parpadeo:** el `[>]` de una sesión que trabaja se atenúa con suavidad.
+- [ ] **Preguntas de Codex:** pídele que te haga una pregunta y respóndela en el chat.
+  Si está trabajando, la respuesta espera a que acabe el turno.
+- [ ] **Actividad de Codex:** las líneas `▸` se despliegan y se pliegan.
+- [ ] **Pegar una imagen** con Ctrl+V, en el chat y en «Nueva sesión», con Claude Code
+  y con Codex.
+- [ ] **Soltar una imagen** con el ratón en los mismos sitios. Nadie lo ha probado.
+- [ ] **«Otra»:** en una pregunta real de Claude Code, escribe tu respuesta y pulsa
+  Enter.
+- [ ] **Versión:** si todo va bien, confirma que será la 0.10.0 para preparar la PR.
+
+Fallos que encuentres:
+
+-
+
+## Qué decidir sobre el prompt
 
 - [ ] El prompt está bien, o ya está corregido.
 - [ ] ¿Una tarea para todas las CLI o una por CLI? Recomendación: una, porque casi
@@ -86,6 +114,7 @@ revisadas y el esquema de Codex para la próxima vez.
 
 ## Criterios de finalización
 
+- Dani ha hecho las pruebas y ha anotado los fallos, si los hay.
 - Dani ha revisado el prompt y ha decidido lo anterior.
 
 ## Verificación
