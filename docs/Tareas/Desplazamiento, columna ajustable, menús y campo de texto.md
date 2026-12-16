@@ -5,7 +5,7 @@ Resumen: 'Segunda tanda de ajustes sobre la canary: barras de desplazamiento, co
 Decisiones: '[[ADR-0019 Renombrar sesiones por la vía de cada CLI]] y [[Barras, divisor, menú contextual y markdown en el campo]], aceptadas tras la prueba del usuario, igual que [[ADR-0020 Permisos y preguntas de Claude Code que esperan en el chat]]. El usuario pide reunirlo todo sin subirlo todavía (2026-12-16).'
 Bloqueada: []
 Fecha de creación: 2026-12-16T18:16:25+01:00
-Última modificación: 2026-12-16T18:50:19+01:00
+Última modificación: 2026-12-16T18:55:52+01:00
 ---
 
 # Desplazamiento, columna ajustable, menús y campo de texto
@@ -40,13 +40,16 @@ Peticiones del usuario del 2026-12-16 sobre la canary. Va en la misma PR que
   `/rename`) se ha probado con el CLI, y en el daemon con un CLI simulado.
 - El usuario prueba el renombrado con Codex real, y funciona (2026-12-16).
 - Todo, código y bóveda, está en la rama `feat/v0.10.0`, subida sin PR por
-  decisión del usuario (2026-12-16). La canary lleva el mismo código (build 7).
+  decisión del usuario (2026-12-16). La canary lleva el mismo código (build 8).
 - El usuario prueba la build 6 y la da por buena (2026-12-16).
 - Permisos y preguntas en espera: tests del daemon, escenas `chat-plan` y
   `chat-pregunta`, y con Claude Code real una pregunta en modo auto, un permiso
   con el daemon reiniciado a mitad y otro respondido en el terminal.
 - El usuario responde en la canary #7 a una pregunta de Claude Code, que sale a la
   vez en el chat y en el terminal (2026-12-16).
+- En esa prueba el usuario ve que «otra» no admite escribir la respuesta. Ahora abre
+  su propio campo en la pregunta, y Enter la envía (escenas `chat-otra` y
+  `chat-otra-enviada`, canary #8). Falta que lo pruebe.
 - Falta: confirmar la versión (propuesta, 0.10.0) y ponerla, la PR y su CI.
 
 ## Resultado
