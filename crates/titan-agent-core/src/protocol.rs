@@ -166,7 +166,7 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         images: Vec<String>,
     },
-    /// Keep an image (its bytes in base64) to send it later (ADR-0021).
+    /// Keep an image (its bytes in base64) to send it later (ADR-0022).
     /// Answered with [`ImageAddResult`]; errors `bad_image` and
     /// `image_failed`.
     ImageAdd { data: String },

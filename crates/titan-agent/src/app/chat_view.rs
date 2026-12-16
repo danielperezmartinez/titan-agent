@@ -19,6 +19,7 @@ use titan_agent::composer_menu;
 use titan_agent::conversation::crumb_name;
 use titan_agent_core::chat::{ChatAnswer, ChatStatus};
 use titan_agent_core::discovery::codex_session;
+use titan_agent_core::images::label;
 use titan_agent_core::protocol::{ChatSnapshot, ErrorBody, Event, Request};
 use titan_agent_core::session::{AgentCli, Session};
 
@@ -28,6 +29,7 @@ use super::chat_blocks::{LINE, item_block, link, working_line};
 use super::chat_menu::MenuUi;
 use super::chat_requests::{Others, menu_overlay, request_block};
 use super::chat_select::Selecting;
+use super::images::{Attached, WAIT_IMAGES, kept};
 use super::rename::can_rename;
 use super::scrollbar::scrollbar;
 use super::{MainView, Pending};
@@ -241,7 +243,8 @@ impl MainView {
             return;
         };
         let text = self.chat_composer.read(cx).text().to_string();
-        if text.trim().is_empty() {
+        let attached = self.chat_composer.read(cx).attached.clone();
+        if text.trim().is_empty() && attached.is_empty() {
             return;
         }
         // The one command of Claude Code the window does by itself.
@@ -269,20 +272,28 @@ impl MainView {
         {
             return;
         }
+        let Some(images) = kept(&attached) else {
+            self.notice = Some((WAIT_IMAGES.into(), true));
+            return;
+        };
         let id = self.client.request(Request::ChatSend {
             session: key.clone(),
             text: text.clone(),
+            images: images.into_iter().map(|image| image.name).collect(),
         });
-        self.pending
-            .insert(id, Pending::ChatSend(key.clone(), text.clone()));
+        self.show_sent(&attached);
         if let Some(chat) = self.chat.as_mut() {
-            chat.sending.push(text.clone());
+            chat.sending.push(label(&text, attached.len()));
             chat.stick = true;
             chat.select.clear();
         }
         self.drafts.record_sent(&key, &text);
         self.drafts.save(&key, "");
+        self.draft_images.remove(&key);
+        self.pending
+            .insert(id, Pending::ChatSend(key, text.clone(), attached));
         self.chat_composer.update(cx, |composer, cx| {
+            composer.attached.clear();
             composer.last_sent = Some(text);
             composer.clear(cx);
         });
@@ -294,13 +305,15 @@ impl MainView {
         &mut self,
         key: &str,
         text: &str,
+        images: Vec<Attached>,
         error: Option<ErrorBody>,
         cx: &mut Context<Self>,
     ) {
         let shown = self.chat.as_mut().filter(|c| c.key == key);
         let here = shown.is_some();
+        let sent = label(text, images.len());
         if let Some(chat) = shown
-            && let Some(at) = chat.sending.iter().position(|t| t == text)
+            && let Some(at) = chat.sending.iter().position(|t| *t == sent)
         {
             chat.sending.remove(at);
         }
@@ -309,11 +322,17 @@ impl MainView {
         };
         self.chat_failed(error);
         if !here {
-            if self.drafts.draft(key).is_empty() {
+            if self.drafts.draft(key).is_empty() && !self.draft_images.contains_key(key) {
                 self.drafts.save(key, text);
+                if !images.is_empty() {
+                    self.draft_images.insert(key.to_string(), images);
+                }
             }
-        } else if self.chat_composer.read(cx).text().is_empty() {
+        } else if self.chat_composer.read(cx).text().is_empty()
+            && self.chat_composer.read(cx).attached.is_empty()
+        {
             self.chat_composer.update(cx, |composer, cx| {
+                composer.attached = images;
                 composer.insert(0..0, text, cx);
             });
         }
@@ -361,6 +380,7 @@ impl MainView {
     /// The body of a session with a chat: the conversation, the requests,
     /// the queue, the status line and the field.
     pub(super) fn chat_body(&mut self, session: &Session, cx: &mut Context<Self>) -> Div {
+        self.ask_pictures();
         let Some(chat) = self.chat.as_mut() else {
             return div();
         };
@@ -422,7 +442,16 @@ impl MainView {
         let mut blocks: Vec<AnyElement> = rows
             .iter()
             .enumerate()
-            .map(|(row, at)| item_block(&mut painter, &view.items[*at], row, &expanded, cx))
+            .map(|(row, at)| {
+                item_block(
+                    &mut painter,
+                    &view.items[*at],
+                    row,
+                    &expanded,
+                    &self.pictures,
+                    cx,
+                )
+            })
             .collect();
         for (n, request) in view.state.requests.iter().enumerate() {
             painter.item(&request.id, rows.len() + n);

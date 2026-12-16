@@ -10,6 +10,8 @@ use titan_agent_core::protocol::{
 
 use crate::terminal::TerminalView;
 
+use super::composer::Composer;
+use super::images::Attached;
 use super::{MainView, ProjectBody, Selection};
 
 /// What a request asked for, until its answer comes.
@@ -26,8 +28,13 @@ pub(super) enum Pending {
     ChatFiles(String),
     /// Other `chat_*` requests: only an error is shown.
     Chat,
-    /// `chat_send` to this session, with its text: it goes back if it fails.
-    ChatSend(String, String),
+    /// `chat_send` to this session, with its text and images: they go back
+    /// if it fails.
+    ChatSend(String, String, Vec<Attached>),
+    /// `image_add` of this attached image of this field.
+    ImageAdd(u64, Entity<Composer>),
+    /// `image_get` of this image of the conversation.
+    Picture(String),
     /// An `update_*` request answered with the updater's status.
     Update,
     /// `update_apply`: on success the window reopens through the launcher.
@@ -79,7 +86,13 @@ impl MainView {
                 Some(Pending::ChatMenu(key)) => self.chat_menu_answer(&key, Ok(result)),
                 Some(Pending::ChatFiles(key)) => self.chat_files_answer(&key, Ok(result)),
                 Some(Pending::Chat) => {}
-                Some(Pending::ChatSend(key, text)) => self.chat_sent(&key, &text, None, cx),
+                Some(Pending::ChatSend(key, text, images)) => {
+                    self.chat_sent(&key, &text, images, None, cx);
+                }
+                Some(Pending::ImageAdd(image, field)) => {
+                    self.image_added(image, &field, Ok(result), cx);
+                }
+                Some(Pending::Picture(name)) => self.picture_arrived(name, result, cx),
                 Some(Pending::Projects) => self.tree_refused = None,
                 Some(Pending::Rename(key)) => self.renamed(&key, None),
                 Some(Pending::TreeOpen) => self.tree_refused = None,
@@ -106,7 +119,13 @@ impl MainView {
                     Some(Pending::ChatMenu(key)) => self.chat_menu_answer(&key, Err(error)),
                     Some(Pending::ChatFiles(key)) => self.chat_files_answer(&key, Err(error)),
                     Some(Pending::Chat) => self.chat_failed(error),
-                    Some(Pending::ChatSend(k, text)) => self.chat_sent(&k, &text, Some(error), cx),
+                    Some(Pending::ChatSend(key, text, images)) => {
+                        self.chat_sent(&key, &text, images, Some(error), cx);
+                    }
+                    Some(Pending::ImageAdd(image, field)) => {
+                        self.image_added(image, &field, Err(error), cx);
+                    }
+                    Some(Pending::Picture(_)) => {}
                     Some(Pending::Projects) => self.tree_refused = Some(error.message),
                     Some(Pending::Rename(key)) => self.renamed(&key, Some(error.message)),
                     Some(Pending::TreeOpen) => self.tree_refused = Some(error.message),

@@ -15,6 +15,7 @@ relative to now so the "working" states look live:
   runs: two directed by "sftp renombrar" (one in progress, one waiting on the
   user) and one by "sincronizar hosts", a second director in a worktree of
   the same project (two teams in one project).
+- imagenes/: two drawn "captures" for the scenes with attached images.
 - config/projects.json: the imported projects (ADR-0014, read by the daemon
   through TITAN_AGENT_CONFIG_DIR): titan-ssh, recetas (no sessions, but a
   team task with no director session: the daemon finds it because recetas
@@ -27,8 +28,10 @@ sessions, users, hosts or paths in it.
 
 import json
 import os
+import struct
 import sys
 import time
+import zlib
 
 if len(sys.argv) != 2:
     sys.exit("usage: datos.py <dir>")
@@ -367,6 +370,38 @@ quota = {"rateLimits": {"limitId": "codex",
                                       "resetsAt": NOW_S + 4 * 86400}}}
 write(os.path.join(DIR, "codex.json"), json.dumps({"threads": threads, "quota": quota},
                                                   ensure_ascii=False))
+
+# --- Images to attach (ADR-0022) --------------------------------------------
+
+
+def png(path, width, height, boxes):
+    """A plain drawing: `boxes` (x, y, w, h, colour), the last one on top."""
+    rows = [[(24, 24, 28)] * width for _ in range(height)]
+    for x, y, w, h, colour in boxes:
+        for row in rows[y:y + h]:
+            row[x:x + w] = [colour] * w
+    raw = b"".join(b"\0" + bytes(c for pixel in row for c in pixel) for row in rows)
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data)))
+
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n"
+                + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+GREY, LIGHT, GREEN, AMBER = (52, 52, 60), (190, 190, 200), (60, 160, 110), (220, 160, 50)
+png(os.path.join(DIR, "imagenes", "ventana.png"), 960, 600,
+    [(0, 0, 960, 48, GREY), (0, 48, 220, 552, (36, 36, 42))]
+    + [(24, 80 + 44 * n, 150, 14, LIGHT) for n in range(8)]
+    + [(260, 90 + 36 * n, 600 - 70 * (n % 3), 12, LIGHT) for n in range(9)]
+    + [(700, 500, 200, 60, GREEN), (640, 470, 290, 50, AMBER)])
+png(os.path.join(DIR, "imagenes", "movil.png"), 360, 720,
+    [(0, 0, 360, 64, GREY)] + [(24, 100 + 90 * n, 312, 66, GREY) for n in range(5)]
+    + [(40, 120 + 90 * n, 180, 12, LIGHT) for n in range(5)] + [(40, 620, 280, 56, GREEN)])
 
 # --- Imported projects (ADR-0014, projects.json v1) -------------------------
 

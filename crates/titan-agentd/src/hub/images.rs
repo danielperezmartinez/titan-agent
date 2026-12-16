@@ -1,4 +1,4 @@
-//! The images attached to the messages (docs/Decisiones/ADR-0021): one file
+//! The images attached to the messages (docs/Decisiones/ADR-0022): one file
 //! per image, named after its content, in `images/` of titan-agent's
 //! settings folder and readable only by this user. The CLI read them from
 //! there when they take the message and keep their own copy, so old files

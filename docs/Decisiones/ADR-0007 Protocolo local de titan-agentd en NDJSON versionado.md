@@ -8,7 +8,7 @@ Consecuencias: Cualquier cambio incompatible sube PROTOCOL_VERSION y el daemon r
 Reemplaza: []
 Reemplazada por: []
 Fecha de creación: 2026-11-15T11:36:00+01:00
-Última modificación: 2026-12-11T13:00:00+01:00
+Última modificación: 2026-12-16T21:25:00+01:00
 ---
 
 # ADR-0007 · Protocolo local de titan-agentd en NDJSON versionado
@@ -138,3 +138,10 @@ nuevos que un cliente anterior no usa.
   `LaunchSpec.settings` al lanzar Claude Code; el daemon rechaza unos
   ajustes que no sean los suyos (`bad_settings`). Un `hello` con `client`
   `titan-agentd hook` no cuenta como ventana para el actualizador.
+- **Imágenes adjuntas** (0.10.0,
+  [[ADR-0022 Imágenes adjuntas por la vía de cada CLI|ADR-0022]]): `image_add
+  {data}` (base64) → `{name, path}`, con los errores `bad_image` e
+  `image_failed`; `image_get {name}` → `{data}`, o `not_found`. `chat_send`
+  admite `images` (nombres; el texto puede ir vacío), `LaunchSpec` admite
+  `images` (rutas) y los mensajes del usuario llevan `images`. Todos son
+  opcionales: `PROTOCOL_VERSION` sigue en 1.

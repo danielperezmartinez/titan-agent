@@ -7,7 +7,7 @@ Decisión: Piezas comunes para desplazar, cambiar de tamaño y actuar con el cli
 Reemplaza: []
 Reemplazada por: []
 Fecha de creación: 2026-12-16T18:16:25+01:00
-Última modificación: 2026-12-16T18:36:22+01:00
+Última modificación: 2026-12-16T21:25:00+01:00
 ---
 
 # Barras, divisor, menú contextual y markdown en el campo
@@ -43,4 +43,5 @@ Completa [[Conversación de sesión y campo de texto común]].
 - Claude Code Desktop no documenta la edición de su campo y no está instalado
   en el equipo: las teclas son las habituales de un editor, no una copia
   comprobada.
-- No se pueden pegar imágenes ni adjuntar ficheros; `@` sigue citando ficheros.
+- No se pueden adjuntar ficheros; `@` sigue citándolos. Las imágenes sí, desde
+  [[Imágenes en el campo y en el mensaje]].

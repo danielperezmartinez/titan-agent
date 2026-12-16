@@ -19,6 +19,7 @@ use titan_agent_core::session::AgentCli;
 use titan_agent::conversation::{SessionBody, folder_choices};
 
 use super::composer::Composer;
+use super::images::{WAIT_IMAGES, kept};
 use crate::terminal::TerminalView;
 use crate::theme::{self, color, hairline};
 
@@ -127,6 +128,10 @@ impl MainView {
                 AgentCli::ClaudeCode => self.claude_settings.clone(),
                 AgentCli::Codex => None,
             },
+            images: kept(&self.new.brief.read(cx).attached)?
+                .into_iter()
+                .map(|image| image.path)
+                .collect(),
         })
     }
 
@@ -138,6 +143,11 @@ impl MainView {
         }
         if !self.connected {
             self.new.error = Some("sin conexión con titan-agentd".into());
+            cx.notify();
+            return;
+        }
+        if kept(&self.new.brief.read(cx).attached).is_none() {
+            self.new.error = Some(WAIT_IMAGES.into());
             cx.notify();
             return;
         }
@@ -175,7 +185,10 @@ impl MainView {
             self.new.brief.update(cx, |brief, _| brief.last_sent = last);
         }
         if sent.as_deref() == Some(self.new.brief.read(cx).text()) {
-            self.new.brief.update(cx, |brief, cx| brief.clear(cx));
+            self.new.brief.update(cx, |brief, cx| {
+                brief.attached.clear();
+                brief.clear(cx);
+            });
         }
         // The snapshot may already have told us the real session.
         let key = self

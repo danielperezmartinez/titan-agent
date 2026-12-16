@@ -1,4 +1,4 @@
-//! The images the user attaches to a message (docs/Decisiones/ADR-0021): how
+//! The images the user attaches to a message (docs/Decisiones/ADR-0022): how
 //! they are named, how they travel to each CLI and how they are found again
 //! in its conversation. Pure: the daemon keeps the files.
 //!

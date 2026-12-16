@@ -5240,9 +5240,11 @@ name = "titan-agent"
 version = "0.9.0"
 dependencies = [
  "alacritty_terminal",
+ "base64 0.23.1",
  "futures",
  "gpui",
  "gpui_platform",
+ "image",
  "serde_json",
  "titan-agent-core",
 ]

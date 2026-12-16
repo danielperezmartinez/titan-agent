@@ -19,6 +19,7 @@ use crate::theme::{self, color};
 use super::MainView;
 use super::chat_markdown::markdown_text;
 use super::chat_select::Painter;
+use super::images::{Pictures, message_images};
 
 /// Height of a line of the conversation, and of the empty one between two
 /// blocks.
@@ -131,6 +132,7 @@ pub(super) fn item_block(
     item: &ChatItem,
     row: usize,
     expanded: &HashSet<String>,
+    pictures: &Pictures,
     cx: &mut Context<MainView>,
 ) -> AnyElement {
     painter.item(&item.id, row);
@@ -163,7 +165,7 @@ pub(super) fn item_block(
     };
     let frame = div().px(px(16.)).when(row > 0, |d| d.mt(px(LINE)));
     match &item.kind {
-        ChatItemKind::User { text } => frame
+        ChatItemKind::User { text, images } => frame
             .child(
                 div()
                     .mx(px(-8.))
@@ -175,7 +177,9 @@ pub(super) fn item_block(
                     .child(marked(
                         "❯",
                         theme::MUTE,
-                        painter.text("❯ ", text.trim_end().to_string(), Vec::new()),
+                        div()
+                            .child(painter.text("❯ ", text.trim_end().to_string(), Vec::new()))
+                            .children(message_images(images, pictures)),
                     )),
             )
             .into_any_element(),

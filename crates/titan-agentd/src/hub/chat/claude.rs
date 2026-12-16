@@ -342,7 +342,7 @@ impl Worker {
     /// with the next tool result, as when it is typed in the terminal;
     /// without a process, it wakes the session. Only an open dialog or
     /// another terminal's session refuses it. The images go in mentions of
-    /// their files (ADR-0021).
+    /// their files (ADR-0022).
     fn send(&mut self, text: &str, images: &[String]) -> Result<Value, Failure> {
         self.follow();
         let trimmed = text.trim_start();

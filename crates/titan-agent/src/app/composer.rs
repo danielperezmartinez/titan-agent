@@ -19,13 +19,15 @@ use titan_agent::undo::History;
 use std::ops::Range;
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, EntityInputHandler, EventEmitter,
-    FocusHandle, Focusable, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, ScrollEvent, SharedString, UTF16Selection, Window, point,
-    prelude::*, px, size,
+    App, Bounds, ClipboardEntry, ClipboardItem, Context, CursorStyle, EntityInputHandler,
+    EventEmitter, ExternalPaths, FocusHandle, Focusable, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollEvent, SharedString, UTF16Selection, Window,
+    point, prelude::*, px, size,
 };
 
 use crate::theme::{self, color, hairline};
+
+use super::images::{ATTACHED_ROW, Attached, Source, attached_row};
 
 mod paint;
 
@@ -43,6 +45,8 @@ pub enum ComposerEvent {
     Blurred,
     /// A key for the menu of the field, while it is open.
     MenuKey(MenuKey),
+    /// The user pasted or dropped images.
+    Attach(Vec<Source>),
 }
 
 /// The keys the open menu takes from the field.
@@ -81,6 +85,8 @@ pub struct Composer {
     pub last_sent: Option<String>,
     /// A menu is open over the field: ↑, ↓, Tab, Enter and Esc go to it.
     pub menu: bool,
+    /// Images that go with the text.
+    pub(super) attached: Vec<Attached>,
 }
 
 impl EventEmitter<ComposerEvent> for Composer {}
@@ -104,6 +110,7 @@ impl Composer {
             reveal: true,
             last_sent: None,
             menu: false,
+            attached: Vec::new(),
         }
     }
 
@@ -151,6 +158,12 @@ impl Composer {
 
     pub fn text(&self) -> &str {
         &self.content.text
+    }
+
+    /// The attached images are others.
+    pub(super) fn attached_changed(&mut self, cx: &mut Context<Self>) {
+        cx.emit(ComposerEvent::Changed);
+        cx.notify();
     }
 
     pub fn clear(&mut self, cx: &mut Context<Self>) {
@@ -210,6 +223,23 @@ impl Composer {
             }
             cx.stop_propagation();
             return;
+        }
+        // Without text, the keys of a message act on its images.
+        if plain && !self.attached.is_empty() && self.content.text.trim().is_empty() {
+            match keystroke.key.as_str() {
+                "enter" if self.content.marked.is_none() => {
+                    cx.emit(ComposerEvent::Submit);
+                    cx.stop_propagation();
+                    return;
+                }
+                "backspace" if self.content.text.is_empty() => {
+                    self.attached.pop();
+                    self.attached_changed(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                _ => {}
+            }
         }
         if let Some(key) = edit_key(keystroke) {
             match self.content.press(key, self.last_sent.as_deref()) {
@@ -341,7 +371,14 @@ impl Composer {
                 }
             }
             "v" if ctrl => {
-                if let Some(paste) = cx.read_from_clipboard().and_then(|item| item.text()) {
+                let item = cx.read_from_clipboard();
+                let images = item.as_ref().map(pasted_images).unwrap_or_default();
+                if !images.is_empty() {
+                    // A field of one line has no room for them.
+                    if !self.single {
+                        cx.emit(ComposerEvent::Attach(images));
+                    }
+                } else if let Some(paste) = item.and_then(|item| item.text()) {
                     let mut paste = normalize_paste(&paste);
                     if self.single {
                         paste = paste.replace('\n', " ");
@@ -446,6 +483,35 @@ impl Composer {
         let shown = self.rows();
         px(LINE_HEIGHT) * self.visual_lines.saturating_sub(shown) as f32
     }
+}
+
+/// The images of the clipboard: copied as such, or as files.
+fn pasted_images(item: &ClipboardItem) -> Vec<Source> {
+    item.entries()
+        .iter()
+        .flat_map(|entry| match entry {
+            ClipboardEntry::Image(image) => vec![Source::Bytes(image.bytes.clone())],
+            ClipboardEntry::ExternalPaths(paths) => image_files(paths),
+            ClipboardEntry::String(_) => Vec::new(),
+        })
+        .collect()
+}
+
+/// The files that are images, by their extension.
+fn image_files(paths: &ExternalPaths) -> Vec<Source> {
+    let image = |path: &&std::path::PathBuf| {
+        path.extension().is_some_and(|extension| {
+            ["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff"]
+                .iter()
+                .any(|known| extension.eq_ignore_ascii_case(known))
+        })
+    };
+    paths
+        .paths()
+        .iter()
+        .filter(image)
+        .map(|path| Source::File(path.clone()))
+        .collect()
 }
 
 impl EntityInputHandler for Composer {
@@ -563,6 +629,8 @@ impl Render for Composer {
         // Padding and border, above and below.
         let (pad_x, pad_y) = if self.single { (6., 3.) } else { (12., 10.) };
         let focused = self.focus.is_focused(window);
+        let images = (!self.attached.is_empty()).then(|| attached_row(&self.attached, cx));
+        let row = if images.is_some() { ATTACHED_ROW } else { 0. };
         gpui::div()
             .id("composer")
             .key_context("Composer")
@@ -577,7 +645,7 @@ impl Render for Composer {
             .px(px(pad_x))
             .py(px(pad_y))
             .w_full()
-            .h(px(LINE_HEIGHT * shown as f32 + 2. * pad_y + 2.))
+            .h(px(LINE_HEIGHT * shown as f32 + row + 2. * pad_y + 2.))
             .border_1()
             .border_color(if focused {
                 color(theme::ACCENT)
@@ -588,6 +656,16 @@ impl Render for Composer {
             .bg(color(theme::SURFACE))
             .text_size(px(FONT_SIZE))
             .line_height(px(LINE_HEIGHT))
+            .when(!self.single, |d| {
+                d.drag_over::<ExternalPaths>(|d, _, _, _| d.border_color(color(theme::ACCENT)))
+                    .on_drop(cx.listener(|_, paths: &ExternalPaths, _, cx| {
+                        let images = image_files(paths);
+                        if !images.is_empty() {
+                            cx.emit(ComposerEvent::Attach(images));
+                        }
+                    }))
+            })
+            .children(images)
             .child(ComposerElement { input: cx.entity() })
     }
 }

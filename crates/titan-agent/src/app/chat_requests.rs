@@ -56,7 +56,7 @@ impl MainView {
                     }
                     ComposerEvent::Submit => this.answer_questions(&of.0),
                     ComposerEvent::Blurred => this.blur_composer = true,
-                    ComposerEvent::MenuKey(_) => {}
+                    ComposerEvent::MenuKey(_) | ComposerEvent::Attach(_) => {}
                 }
                 cx.notify();
             });

@@ -46,6 +46,7 @@ mod context_menu;
 mod detail;
 mod draft;
 mod header;
+mod images;
 mod menu;
 mod messages;
 mod monitor;
@@ -120,6 +121,9 @@ pub struct MainView {
     before_draft: Selection,
     /// Drafts and last sent text of each conversation's field.
     drafts: Drafts,
+    /// The images attached to each draft of `drafts`.
+    draft_images: HashMap<String, Vec<images::Attached>>,
+    pictures: images::Pictures,
     /// Open tasks of each director session, from the last snapshot.
     directors: BTreeMap<String, Vec<TaskId>>,
     /// What the selected session's body shows: terminal or monitor.
@@ -259,7 +263,8 @@ impl MainView {
         let chat_events =
             cx.subscribe(
                 &chat_composer,
-                |this, _, event: &ComposerEvent, cx| match event {
+                |this, field, event: &ComposerEvent, cx| match event {
+                    ComposerEvent::Attach(images) => this.attach_images(&field, images.clone(), cx),
                     ComposerEvent::Changed => {
                         this.chat_input_changed(cx);
                         cx.notify();
@@ -273,18 +278,43 @@ impl MainView {
                 },
             );
         let composer_events =
-            cx.subscribe(&brief, |this, _, event: &ComposerEvent, cx| match event {
-                ComposerEvent::Changed => {
-                    this.new.error = None;
-                    cx.notify();
-                }
-                ComposerEvent::Submit => this.launch(cx),
-                ComposerEvent::Blurred => {
-                    this.blur_composer = true;
-                    cx.notify();
-                }
-                ComposerEvent::MenuKey(_) => {}
-            });
+            cx.subscribe(
+                &brief,
+                |this, field, event: &ComposerEvent, cx| match event {
+                    ComposerEvent::Attach(images) => this.attach_images(&field, images.clone(), cx),
+                    ComposerEvent::Changed => {
+                        this.new.error = None;
+                        cx.notify();
+                    }
+                    ComposerEvent::Submit => this.launch(cx),
+                    ComposerEvent::Blurred => {
+                        this.blur_composer = true;
+                        cx.notify();
+                    }
+                    ComposerEvent::MenuKey(_) => {}
+                },
+            );
+        // Screenshots only: image files (separated by `:`) attached to the
+        // field of the chat, or to the draft's, once the window is up.
+        if let Ok(files) = std::env::var("TITAN_AGENT_DEMO_IMAGES") {
+            let draft = std::env::var("TITAN_AGENT_NEW").is_ok();
+            let images = files.split(':').map(|f| images::Source::File(f.into()));
+            let images: Vec<_> = images.collect();
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(1200))
+                    .await;
+                let _ = this.update(cx, |this: &mut Self, cx| {
+                    let field = if draft {
+                        &this.new.brief
+                    } else {
+                        &this.chat_composer
+                    };
+                    this.attach_images(&field.clone(), images, cx);
+                });
+            })
+            .detach();
+        }
         let demo_menu = match std::env::var("TITAN_AGENT_DEMO_MENU").as_deref() {
             Ok("agent") => Some(Menu::Agent),
             Ok("model") => Some(Menu::Model),
@@ -336,6 +366,8 @@ impl MainView {
             focus_brief: true,
             before_draft: Selection::None,
             drafts: Drafts::default(),
+            draft_images: HashMap::new(),
+            pictures: HashMap::new(),
             directors: BTreeMap::new(),
             body: SessionBody::Terminal,
             projects: None,
@@ -389,6 +421,7 @@ impl MainView {
             Incoming::Disconnected(reason) => {
                 self.update.connection += 1;
                 self.chat_connection();
+                self.images_lost(cx);
                 self.connected = false;
                 self.renames_lost();
                 self.status = Some(reason);
@@ -417,7 +450,15 @@ impl MainView {
         }
     }
 
-    fn select_session(&mut self, key: String, window: Option<&mut Window>, cx: &mut Context<Self>) {
+    fn select_session(
+        &mut self,
+        key: String,
+        mut window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.selection != Selection::Session(key.clone()) {
+            self.forget_pictures(window.as_deref_mut(), cx);
+        }
         // Another session (or the director's own row, from its monitor)
         // starts on its conversation: the chat where there is one.
         let agent = self
@@ -430,8 +471,10 @@ impl MainView {
         }
         let draft = self.drafts.draft(&key).to_string();
         let last = self.drafts.last_sent(&key).map(str::to_string);
+        let images = self.draft_images.get(&key).cloned().unwrap_or_default();
         self.chat_composer.update(cx, |composer, cx| {
             composer.set_text(&draft);
+            composer.attached = images;
             composer.last_sent = last;
             composer.menu = false;
             cx.notify();
