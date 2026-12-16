@@ -49,7 +49,8 @@ impl Hub {
             }
             return;
         }
-        let key = match begin_launch(&mut state, token, &spec, &command) {
+        let images = self.launch_images(&spec.images);
+        let key = match images.and_then(|()| begin_launch(&mut state, token, &spec, &command)) {
             Ok(key) => key,
             Err((code, text)) => {
                 if let Some(id) = id {
@@ -256,6 +257,7 @@ fn begin_launch(
     let same = |other: &LaunchSpec| {
         other.agent == spec.agent
             && other.brief == spec.brief
+            && other.images == spec.images
             && folder_identity(&other.cwd) == folder
     };
     let repeated = state.recent.iter().any(|(_, other)| same(other))
@@ -488,6 +490,7 @@ mod tests {
                 permission: "read-only".into(),
                 brief: key.into(),
                 settings: None,
+                images: Vec::new(),
             },
             at_ms: now_ms(),
             at: Instant::now(),
@@ -507,6 +510,7 @@ mod tests {
             permission: "read-only".into(),
             brief: "x".into(),
             settings: None,
+            images: Vec::new(),
         };
         let mut thread = spec.provisional_session(key, started_at_ms);
         thread.launched_here = false;

@@ -18,6 +18,7 @@ fn user(id: &str) -> ChatItem {
         id,
         ChatItemKind::User {
             text: "hola".into(),
+            images: Vec::new(),
         },
     )
 }

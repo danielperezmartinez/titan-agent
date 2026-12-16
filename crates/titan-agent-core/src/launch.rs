@@ -10,6 +10,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::images::with_images;
 use crate::project::{project_name, project_root};
 use crate::session::{AgentCli, Session, SessionKind, SessionState, short_model};
 
@@ -36,6 +37,10 @@ pub struct LaunchSpec {
     /// §3), as the daemon gave it in `hello`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub settings: Option<String>,
+    /// Files of the images the user attached to the brief, as the daemon
+    /// named them (`image_add`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub images: Vec<String>,
 }
 
 /// Why a [`LaunchSpec`] cannot be launched.
@@ -262,8 +267,18 @@ impl LaunchSpec {
             argv.push("--settings".into());
             argv.push(settings.clone());
         }
+        // Codex takes them as options; Claude Code, mentioned in the brief.
+        if self.agent == AgentCli::Codex {
+            for image in &self.images {
+                argv.push("--image".into());
+                argv.push(image.clone());
+            }
+        }
         argv.push("--".into());
-        argv.push(self.brief.clone());
+        argv.push(match self.agent {
+            AgentCli::ClaudeCode => with_images(&self.brief, &self.images),
+            AgentCli::Codex => self.brief.clone(),
+        });
         argv
     }
 
@@ -420,6 +435,7 @@ mod tests {
             permission: permissions(agent)[1].into(),
             brief: brief.into(),
             settings: None,
+            images: Vec::new(),
         }
     }
 
@@ -575,6 +591,7 @@ mod tests {
                 permission: v.permission,
                 brief: "x".into(),
                 settings: None,
+                images: Vec::new(),
             };
             assert_eq!(spec.validate(), Ok(()));
             assert!(models(agent).iter().all(|m| is_model(m)));

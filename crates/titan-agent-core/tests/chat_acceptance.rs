@@ -180,7 +180,9 @@ fn codex_history_streaming_requests_and_retention_form_one_conversation() {
     assert_eq!(
         chat.items()[0].kind,
         ChatItemKind::User {
-            text: "one\ntwo".into()
+            text: "one\ntwo".into(),
+            // An image without its data still counts.
+            images: vec![String::new()],
         }
     );
     assert_eq!(

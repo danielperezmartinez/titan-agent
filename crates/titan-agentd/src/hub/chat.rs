@@ -35,7 +35,8 @@ type Reply<T> = Sender<Result<T, Failure>>;
 /// What a chat's worker is asked to do.
 pub(super) enum Command {
     Snapshot(Reply<Value>),
-    Send(String, Reply<Value>),
+    /// The text and the files of its images.
+    Send(String, Vec<String>, Reply<Value>),
     Unqueue(String, Reply<Value>),
     Interrupt(Reply<Value>),
     Answer(String, ChatAnswer, Reply<Value>),
@@ -64,11 +65,17 @@ impl Hub {
                 self.chat_close(client, &session);
                 Ok(json!({}))
             }
-            Request::ChatSend { session, text } => {
-                if text.trim().is_empty() {
+            Request::ChatSend {
+                session,
+                text,
+                images,
+            } => {
+                if text.trim().is_empty() && images.is_empty() {
                     Err(("bad_request", "el mensaje está vacío".into()))
                 } else {
-                    self.ask(client, &session, |reply| Command::Send(text, reply))
+                    self.image_paths(&images).and_then(|images| {
+                        self.ask(client, &session, |reply| Command::Send(text, images, reply))
+                    })
                 }
             }
             Request::ChatUnqueue { session, id } => {

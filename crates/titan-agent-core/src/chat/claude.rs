@@ -14,6 +14,8 @@ use std::collections::HashMap;
 
 use serde_json::Value;
 
+use crate::images::{label, part_images, split_images};
+
 use super::{
     CHAT_ITEMS, ChatItem, ChatItemKind, PlanStatus, PlanStep, QueuedMessage, clip_output, clip_text,
 };
@@ -43,7 +45,7 @@ pub struct ClaudeChat {
 /// What an entry of type `user` really is.
 enum Prompt {
     /// Written by the user.
-    User(String),
+    User(String, Vec<String>),
     /// Something Claude Code says itself, as a quiet line.
     Note(String),
     /// The user stopped the turn.
@@ -74,9 +76,10 @@ fn classify(text: &str) -> Prompt {
     } else if start.starts_with("<command-name>") || start.starts_with("<command-message>") {
         let name = tagged(start, "command-name").unwrap_or_default();
         let args = tagged(start, "command-args").unwrap_or_default();
-        Prompt::User(format!("{name} {args}").trim().to_string())
+        Prompt::User(format!("{name} {args}").trim().to_string(), Vec::new())
     } else if start.starts_with("<bash-input>") {
-        Prompt::User(format!("! {}", tagged(start, "bash-input").unwrap_or("")))
+        let command = tagged(start, "bash-input").unwrap_or("");
+        Prompt::User(format!("! {command}"), Vec::new())
     } else if start.starts_with("<bash-stdout>") {
         note(tagged(start, "bash-stdout"))
     } else if start.starts_with("<local-command-stdout>") {
@@ -84,7 +87,8 @@ fn classify(text: &str) -> Prompt {
     } else if start.starts_with("<system-reminder>") {
         Prompt::Hidden
     } else {
-        Prompt::User(text.to_string())
+        let (text, images) = split_images(text);
+        Prompt::User(text, images)
     }
 }
 
@@ -199,6 +203,16 @@ fn prompt_text(content: &Value) -> Option<String> {
     }
 }
 
+/// The text of a message of the user and the images it carries inside
+/// (pasted in the terminal); `None` when it has neither.
+fn message(content: &Value) -> Option<(String, Vec<String>)> {
+    let images = part_images(Some(content));
+    match prompt_text(content) {
+        None if images.is_empty() => None,
+        text => Some((text.unwrap_or_default(), images)),
+    }
+}
+
 impl ClaudeChat {
     pub fn new() -> ClaudeChat {
         ClaudeChat::default()
@@ -286,7 +300,7 @@ impl ClaudeChat {
         if attachment.get("type").and_then(Value::as_str) != Some("queued_command") {
             return Vec::new();
         }
-        let Some(text) = attachment.get("prompt").and_then(prompt_text) else {
+        let Some((text, embedded)) = attachment.get("prompt").and_then(message) else {
             return Vec::new();
         };
         let id = match text_of(attachment.get("source_uuid")) {
@@ -294,9 +308,13 @@ impl ClaudeChat {
             id => id,
         };
         let kind = match classify(&text) {
-            Prompt::User(text) => ChatItemKind::User {
-                text: clip_text(&text),
-            },
+            Prompt::User(text, mut images) => {
+                images.extend(embedded);
+                ChatItemKind::User {
+                    text: clip_text(&text),
+                    images,
+                }
+            }
             Prompt::Note(text) => ChatItemKind::Note {
                 text: clip_text(&text),
             },
@@ -348,7 +366,7 @@ impl ClaudeChat {
                 }
             }
         }
-        if let Some(text) = prompt_text(content) {
+        if let Some((text, embedded)) = message(content) {
             let id = text_of(entry.get("uuid"));
             let id = if id.is_empty() {
                 format!("user-{}", self.lines)
@@ -356,11 +374,13 @@ impl ClaudeChat {
                 id
             };
             let kind = match classify(&text) {
-                Prompt::User(text) => {
+                Prompt::User(text, mut images) => {
+                    images.extend(embedded);
                     self.turn = id.clone();
                     self.turn_open = true;
                     ChatItemKind::User {
                         text: clip_text(&text),
+                        images,
                     }
                 }
                 Prompt::Note(text) => ChatItemKind::Note {
@@ -508,24 +528,34 @@ impl ClaudeChat {
     pub fn queue(&self) -> Vec<QueuedMessage> {
         self.queue
             .iter()
-            .filter(|m| matches!(classify(&m.text), Prompt::User(_)))
-            .cloned()
+            .filter_map(|m| match classify(&m.text) {
+                Prompt::User(text, images) => Some(QueuedMessage {
+                    id: m.id.clone(),
+                    text: label(&text, images.len()),
+                }),
+                _ => None,
+            })
             .collect()
     }
 
-    /// How many messages of the user are exactly `text` (trimmed), taken or
-    /// still in the queue: a sent message arrived when this grows.
+    /// How many messages of the user are exactly `text` (trimmed, with its
+    /// mentions of images), taken or still in the queue: a sent message
+    /// arrived when this grows.
     pub fn prompts(&self, text: &str) -> usize {
+        let (text, images) = split_images(text.trim());
         let text = clip_text(text.trim());
         let taken = self
             .items
             .iter()
-            .filter(|i| matches!(&i.kind, ChatItemKind::User { text: t } if t.trim() == text))
+            .filter(|i| matches!(&i.kind, ChatItemKind::User { text: t, images: i } if t.trim() == text && *i == images))
             .count();
         let waiting = self
             .queue
             .iter()
-            .filter(|m| clip_text(m.text.trim()) == text)
+            .filter(|m| {
+                let (queued, with) = split_images(m.text.trim());
+                clip_text(queued.trim()) == text && with == images
+            })
             .count();
         taken + waiting
     }

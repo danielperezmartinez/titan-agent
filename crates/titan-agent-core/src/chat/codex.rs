@@ -7,6 +7,8 @@ use std::collections::BTreeMap;
 
 use serde_json::{Value, json};
 
+use crate::images::{label, part_images};
+
 use super::{
     CHAT_ITEMS, ChatAnswer, ChatItem, ChatItemKind, ChatRequest, ChatState, ChatStatus, MenuAction,
     MenuEntry, PlanStatus, PlanStep, Question, QuestionOption, QueuedMessage, RequestKind,
@@ -62,6 +64,7 @@ fn item_kind(item: &Value) -> Option<ChatItemKind> {
     Some(match item.get("type").and_then(Value::as_str)? {
         "userMessage" => ChatItemKind::User {
             text: clip_text(&texts(item.get("content"))),
+            images: part_images(item.get("content")),
         },
         "agentMessage" => ChatItemKind::Agent {
             text: clip_text(&text_of(item.get("text"))),
@@ -188,7 +191,10 @@ impl CodexChat {
             .flatten()
             .map(|entry| QueuedMessage {
                 id: text_of(entry.get("id")),
-                text: texts(entry.get("input")),
+                text: label(
+                    &texts(entry.get("input")),
+                    part_images(entry.get("input")).len(),
+                ),
             })
             .collect();
     }

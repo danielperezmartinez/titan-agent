@@ -283,3 +283,29 @@ fn menu_commands_file_search_and_public_error_codes() {
             .contains("fixture search failure")
     );
 }
+
+#[test]
+fn images_go_to_codex_as_files_with_or_without_text() {
+    let fake = Fake::start("images");
+    let session = fake.session();
+    let mut client = fake.connect();
+    ok(client.request("chat_open", json!({"session":session})));
+    // «R0lGODlh» is the start of a GIF.
+    let added = ok(client.request("image_add", json!({"data":"R0lGODlh"})));
+    fake.answer("thread/queue/add", json!({"queuedSubmission":{"id":"q1"}}));
+    ok(client.request(
+        "chat_send",
+        json!({"session":session,"text":"look","images":[added["name"]]}),
+    ));
+    ok(client.request(
+        "chat_send",
+        json!({"session":session,"text":"","images":[added["name"]]}),
+    ));
+    let image = json!({"type":"localImage","path":added["path"]});
+    let adds = fake.calls("thread/queue/add");
+    assert_eq!(
+        adds[0]["input"],
+        json!([{"type":"text","text":"look"},image])
+    );
+    assert_eq!(adds[1]["input"], json!([image]));
+}

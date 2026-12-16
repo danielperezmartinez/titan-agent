@@ -159,7 +159,20 @@ pub enum Request {
     /// Stop getting the chat's events. Answered with `{}`.
     ChatClose { session: String },
     /// Send what the user wrote. Answered with [`ChatSendResult`].
-    ChatSend { session: String, text: String },
+    ChatSend {
+        session: String,
+        text: String,
+        /// Names of images kept with `image_add`; the text may then be empty.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<String>,
+    },
+    /// Keep an image (its bytes in base64) to send it later (ADR-0021).
+    /// Answered with [`ImageAddResult`]; errors `bad_image` and
+    /// `image_failed`.
+    ImageAdd { data: String },
+    /// The bytes of an image kept by the daemon. Answered with
+    /// [`ImageGetResult`]; error `not_found`.
+    ImageGet { name: String },
     /// Take a message out of the queue. Answered with `{}`.
     ChatUnqueue { session: String, id: String },
     /// Stop the turn in progress. Answered with `{}`.
@@ -221,6 +234,21 @@ pub struct ChatSendResult {
     pub outcome: SendOutcome,
     /// The queued message's id (for `chat_unqueue`) or the turn's id.
     pub id: String,
+}
+
+/// Answer of `image_add`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageAddResult {
+    /// For `chat_send`.
+    pub name: String,
+    /// For [`LaunchSpec::images`].
+    pub path: String,
+}
+
+/// Answer of `image_get`: its bytes in base64.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageGetResult {
+    pub data: String,
 }
 
 /// Answer of `chat_menu`.

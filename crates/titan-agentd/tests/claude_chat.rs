@@ -12,6 +12,8 @@ use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use serde_json::{Value, json};
 use support::{Client, Fake, WAIT};
 
@@ -62,10 +64,12 @@ fn start() -> Claude {
     // `--resume <id> <text>` writes the prompt as Claude Code would and
     // waits, like the attached TUI, until Ctrl+Z.
     let script = r#"#!/bin/sh
+# A text inside a JSON string.
+escaped() { printf '%s\n' "$1" | sed 's/"/\\"/g' | awk '{printf "%s%s", gap, $0; gap="\\n"}'; }
 if [ "$1" = agents ]; then cat "$FIXTURE_ROOT/agents.json"; exit 0; fi
 if [ "$1" = --bg ]; then
     printf '%s\n' "$*" >> "$FIXTURE_ROOT/resume-calls"
-    printf '{"type":"user","uuid":"woken-%s","message":{"content":"%s"}}\n' "$$" "$5" >> "$(cat "$FIXTURE_ROOT/tpath")"
+    printf '{"type":"user","uuid":"woken-%s","message":{"content":"%s"}}\n' "$$" "$(escaped "$5")" >> "$(cat "$FIXTURE_ROOT/tpath")"
     echo 'backgrounded · abcd1234 · prueba'
     exit 0
 fi
@@ -85,7 +89,7 @@ if [ "$1" = attach ]; then
 fi
 if [ "$1" = --resume ]; then
     printf '%s\n' "$*" >> "$FIXTURE_ROOT/resume-calls"
-    printf '{"type":"user","uuid":"sent-%s","message":{"content":"%s"}}\n' "$$" "$3" >> "$(cat "$FIXTURE_ROOT/tpath")"
+    printf '{"type":"user","uuid":"sent-%s","message":{"content":"%s"}}\n' "$$" "$(escaped "$3")" >> "$(cat "$FIXTURE_ROOT/tpath")"
     trap 'exit 0' TSTP
     sleep 30 &
     wait
@@ -445,5 +449,70 @@ fn the_hook_command_decides_nothing_without_a_daemon() {
         out.stdout.is_empty(),
         "{:?}",
         String::from_utf8_lossy(&out.stdout)
+    );
+}
+
+/// Keeps an image in the daemon; `(name, path)`.
+fn keep(client: &mut Client, bytes: &[u8]) -> (String, String) {
+    let added = client.request("image_add", json!({"data": STANDARD.encode(bytes)}));
+    let text = |key: &str| added["result"][key].as_str().unwrap().to_string();
+    (text("name"), text("path"))
+}
+
+#[test]
+fn images_are_kept_and_go_mentioned_in_the_message() {
+    let claude = start();
+    let mut client = claude.fake.connect();
+    open(&mut client);
+    let session = format!("cl:{ID}");
+    let bytes = b"\x89PNG\r\n\x1a\nsample";
+    let (name, path) = keep(&mut client, bytes);
+    assert_eq!(fs::read(&path).unwrap(), bytes);
+    let mode = |path: &std::path::Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    let file = std::path::Path::new(&path);
+    assert_eq!((mode(file), mode(file.parent().unwrap())), (0o600, 0o700));
+    // The same image is the same file.
+    assert_eq!(keep(&mut client, bytes), (name.clone(), path.clone()));
+    let got = client.request("image_get", json!({"name": name}));
+    assert_eq!(got["result"]["data"], STANDARD.encode(bytes));
+
+    let bad = client.request("image_add", json!({"data": STANDARD.encode("<svg/>")}));
+    assert_eq!(bad["error"]["code"], "bad_image");
+    for name in ["../projects.json", "projects.json"] {
+        let refused = client.request("image_get", json!({"name": name}));
+        assert_eq!(refused["error"]["code"], "not_found");
+    }
+    let unknown = client.request(
+        "chat_send",
+        json!({"session": session, "text": "x", "images": ["../projects.json"]}),
+    );
+    assert_eq!(unknown["error"]["code"], "not_found");
+
+    let calls = claude.fake.root.join("resume-calls");
+    let sent = client.request(
+        "chat_send",
+        json!({"session": session, "text": "mira", "images": [name]}),
+    );
+    assert_eq!(sent["result"]["outcome"], "started", "{sent}");
+    let call = fs::read_to_string(&calls).unwrap();
+    assert_eq!(call, format!("--resume {ID} mira\n\n@\"{path}\"\n"));
+    let item = client.event("chat_item")["item"].clone();
+    assert_eq!(
+        (item["text"].clone(), item["images"].clone()),
+        (json!("mira"), json!([name]))
+    );
+    // Without text, and to a session that has no process.
+    entry(&claude.fake, json!({"status": "idle", "pid": null}));
+    client.state_with("idle");
+    std::thread::sleep(Duration::from_millis(400));
+    let woken = client.request(
+        "chat_send",
+        json!({"session": session, "text": "", "images": [name]}),
+    );
+    assert!(woken.get("result").is_some(), "{woken}");
+    let call = fs::read_to_string(&calls).unwrap();
+    assert!(
+        call.ends_with(&format!("--bg --resume {ID} -- @\"{path}\"\n")),
+        "{call}"
     );
 }

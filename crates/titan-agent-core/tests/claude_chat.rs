@@ -9,6 +9,7 @@ use titan_agent_core::chat::claude::hooks::{
     claude_menu, hook_output, hook_request, hook_settings, skill_front,
 };
 use titan_agent_core::chat::{ChatAnswer, ChatItemKind, MenuAction, PlanStatus, RequestKind};
+use titan_agent_core::images::with_images;
 
 const TRANSCRIPT: &str = r#"{"type":"permission-mode","permissionMode":"default"}
 {"type":"user","uuid":"u1","message":{"role":"user","content":"Crea notas.txt con una lista"}}
@@ -34,7 +35,7 @@ fn a_transcript_becomes_the_conversation() {
     let kinds: Vec<&ChatItemKind> = chat.items().iter().map(|i| &i.kind).collect();
     assert_eq!(kinds.len(), 6, "{kinds:?}");
     assert!(
-        matches!(kinds[0], ChatItemKind::User { text } if text == "Crea notas.txt con una lista")
+        matches!(kinds[0], ChatItemKind::User { text, .. } if text == "Crea notas.txt con una lista")
     );
     assert!(matches!(kinds[1], ChatItemKind::Reasoning { .. }));
     assert!(
@@ -248,7 +249,7 @@ fn messages_taken_in_the_middle_of_a_turn_and_notices() {
         r#"{"type":"attachment","attachment":{"type":"queued_command","prompt":"y adiós","source_uuid":"q1"}}"#,
     );
     assert!(chat.queue().is_empty());
-    assert!(matches!(&taken[0].kind, ChatItemKind::User { text } if text == "y adiós"));
+    assert!(matches!(&taken[0].kind, ChatItemKind::User { text, .. } if text == "y adiós"));
     assert_eq!(taken[0].turn, "u1");
 
     let note = chat.feed(
@@ -258,7 +259,7 @@ fn messages_taken_in_the_middle_of_a_turn_and_notices() {
     let command = chat.feed(
         r#"{"type":"user","uuid":"n2","message":{"content":"<command-name>/model</command-name>\n<command-args>opus</command-args>"}}"#,
     );
-    assert!(matches!(&command[0].kind, ChatItemKind::User { text } if text == "/model opus"));
+    assert!(matches!(&command[0].kind, ChatItemKind::User { text, .. } if text == "/model opus"));
     chat.feed(
         r#"{"type":"user","uuid":"n3","message":{"content":[{"type":"text","text":"[Request interrupted by user]"}]}}"#,
     );
@@ -273,4 +274,39 @@ fn command_output_is_plain_text() {
         Some("ok\n    dos")
     );
     assert_eq!(clip_output(" \n"), None);
+}
+
+#[test]
+fn the_images_of_a_message_come_out_of_its_text() {
+    let name = format!("{}.png", "a1".repeat(32));
+    let files = [format!("/datos/images/{name}")];
+    let sent = with_images("mira esto", &files);
+    let user = |text: &str| ChatItemKind::User {
+        text: text.into(),
+        images: vec![name.clone()],
+    };
+    let mut chat = ClaudeChat::new();
+    let mut feed = |entry: serde_json::Value| chat.feed(&entry.to_string());
+    let taken = feed(json!({"type": "user", "uuid": "u", "message": {"content": sent}}));
+    assert_eq!(taken[0].kind, user("mira esto"));
+    // Only the image, taken in the middle of a turn.
+    let alone = with_images("", &files);
+    let absorbed = feed(json!({"type": "attachment",
+        "attachment": {"type": "queued_command", "prompt": alone}}));
+    assert_eq!(absorbed[0].kind, user(""));
+    // Pasted in the terminal: it comes inside, and no file is known.
+    let pasted = feed(json!({"type": "user", "uuid": "p", "message": {"content": [
+        {"type": "text", "text": "[Image #1] ¿y esta?"},
+        {"type": "image", "source": {"type": "base64", "data": "AAAA"}}]}}));
+    assert_eq!(
+        pasted[0].kind,
+        ChatItemKind::User {
+            text: "[Image #1] ¿y esta?".into(),
+            images: vec![String::new()]
+        }
+    );
+    feed(json!({"type": "queue-operation", "operation": "enqueue", "content": sent}));
+    assert_eq!(chat.queue()[0].text, "mira esto [imagen]");
+    // The same text without the image is another message.
+    assert_eq!((chat.prompts(&sent), chat.prompts("mira esto")), (2, 0));
 }

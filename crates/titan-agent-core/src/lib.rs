@@ -4,6 +4,7 @@
 pub mod channel;
 pub mod chat;
 pub mod discovery;
+pub mod images;
 pub mod launch;
 pub mod monitor;
 pub mod project;

@@ -29,6 +29,7 @@ use crate::codex::{CodexClient, socket_path as codex_socket_path};
 
 mod chat;
 mod hooks;
+mod images;
 mod launch;
 mod rename;
 pub(crate) mod requests;
@@ -510,6 +511,9 @@ impl Hub {
             | Request::ChatMenu { .. }
             | Request::ChatCommand { .. }
             | Request::ChatFiles { .. }) => self.chat_request(client, id, request),
+            request @ (Request::ImageAdd { .. } | Request::ImageGet { .. }) => {
+                self.image_request(client, id, request);
+            }
             Request::Hook { input } => self.hook(client, id, input),
             Request::ProjectRemove { root } => {
                 let mut state = self.lock();
