@@ -80,7 +80,9 @@ fn a_shorter_text_or_half_a_letter_never_breaks() {
 fn words() {
     let text = "mira src/año.rs, ya";
     assert_eq!(&text[word_at(text, 7)], "src/año.rs");
-    assert_eq!(&text[word_at(text, 16)], ",");
+    // Right after a word it is still that word.
+    assert_eq!(&text[word_at(text, 16)], "src/año.rs");
+    assert_eq!(&text[word_at(text, 17)], " ");
     assert_eq!(&text[word_at(text, text.len())], "ya");
     assert_eq!(word_at("", 3), 0..0);
 }

@@ -60,15 +60,23 @@ impl Attached {
     }
 
     /// Ctrl+Z detaches and exits with 0; the session goes on in the
-    /// background.
+    /// background. On its own thread, so that the chat goes on meanwhile,
+    /// and more than once: a terminal that is not drawn yet misses it.
     pub(super) fn leave(mut self) {
-        self.key(b"\x1a");
-        let detached = Instant::now();
-        while detached.elapsed() < Duration::from_secs(3) && !self.ended() {
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        std::thread::spawn(move || {
+            for _ in 0..8 {
+                self.key(b"\x1a");
+                let pressed = Instant::now();
+                while pressed.elapsed() < Duration::from_millis(500) {
+                    if self.ended() {
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                }
+            }
+            let _ = self.child.kill();
+            let _ = self.child.wait();
+        });
     }
 }
 
