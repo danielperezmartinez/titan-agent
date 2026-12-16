@@ -7,7 +7,7 @@ use gpui::{
     AnyElement, ClickEvent, Context, Div, FontWeight, SharedString, Stateful, Window, div,
     prelude::*, px,
 };
-use titan_agent::conversation::{SessionBody, toggle_terminal};
+use titan_agent::conversation::{SessionBody, crumb_name, toggle_terminal};
 use titan_agent_core::project::tilde;
 use titan_agent_core::session::{AgentCli, Session, SessionKind};
 
@@ -45,7 +45,7 @@ impl MainView {
                     .font_weight(FontWeight::BOLD)
                     .text_size(px(13.))
                     .whitespace_nowrap()
-                    .child(session.name.clone()),
+                    .child(crumb_name(&session.name, &session.project).to_string()),
             )
             .child(
                 div()

@@ -16,8 +16,8 @@ use crate::session::{AgentCli, Session, SessionKind, SessionState, short_model};
 /// Largest brief accepted, in bytes.
 pub const MAX_BRIEF_BYTES: usize = 32_000;
 
-/// Characters of the brief's first line kept in a Claude Code session name.
-const NAME_CHARS: usize = 40;
+/// Characters kept in a session name that comes from its brief.
+const NAME_CHARS: usize = 60;
 
 /// What the user chose in the "new session" box.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -221,21 +221,11 @@ impl LaunchSpec {
         }
     }
 
-    /// Display name for `claude --bg -n`: the folder and the start of the
-    /// brief's first non-empty line.
+    /// Name of the session until its CLI gives it a title: the start of the
+    /// brief. It is not passed to `claude --bg`: with `-n` the CLI keeps that
+    /// name and never writes its own title.
     pub fn session_name(&self) -> String {
-        let folder = folder_name(&self.cwd);
-        let first = self
-            .brief
-            .lines()
-            .map(str::trim)
-            .find(|line| !line.is_empty())
-            .unwrap_or("");
-        let mut start: String = first.chars().take(NAME_CHARS).collect();
-        if first.chars().count() > NAME_CHARS {
-            start.push('…');
-        }
-        format!("{folder}: {start}")
+        name_start(&self.brief)
     }
 
     /// The exact argv of the official CLI. The brief is the last argument,
@@ -245,8 +235,6 @@ impl LaunchSpec {
             AgentCli::ClaudeCode => vec![
                 "claude".into(),
                 "--bg".into(),
-                "-n".into(),
-                self.session_name(),
                 "--model".into(),
                 self.model.clone(),
                 "--effort".into(),
@@ -357,6 +345,21 @@ pub fn shell_quote(word: &str) -> String {
 /// Path separators: `\\` only counts on Windows.
 const SEPARATORS: &[char] = if cfg!(windows) { &['/', '\\'] } else { &['/'] };
 
+/// The start of `text`'s first non-empty line, as a session name.
+pub fn name_start(text: &str) -> String {
+    let first = text
+        .lines()
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("");
+    let start: String = first.chars().take(NAME_CHARS).collect();
+    if first.chars().count() > NAME_CHARS {
+        format!("{}…", start.trim_end())
+    } else {
+        start
+    }
+}
+
 /// Last component of a folder path, ignoring trailing separators.
 pub fn folder_name(path: &str) -> &str {
     let trimmed = path.trim_end_matches(SEPARATORS);
@@ -425,7 +428,7 @@ mod tests {
         let s = spec(AgentCli::ClaudeCode, "hola");
         assert_eq!(
             s.command_line(),
-            "cd /srv/demo/kite && claude --bg -n 'kite: hola' --model haiku --effort low \
+            "cd /srv/demo/kite && claude --bg --model haiku --effort low \
              --permission-mode plan -- hola"
         );
     }
@@ -473,15 +476,14 @@ mod tests {
     fn name_uses_first_line_and_cuts_by_chars() {
         let mut s = spec(
             AgentCli::ClaudeCode,
-            "\n  ñandú ñandú ñandú ñandú ñandú ñandú ñandú ñandú\nmás",
+            "\n  ñandú ñandú ñandú ñandú ñandú ñandú ñandú ñandú ñandú ñandú ñandú\nmás",
         );
         assert_eq!(
             s.session_name(),
-            "kite: ñandú ñandú ñandú ñandú ñandú ñandú ñand…"
+            "ñandú ñandú ñandú ñandú ñandú ñandú ñandú ñandú ñandú ñandú…"
         );
-        s.cwd = "/srv/demo/kite/".into();
         s.brief = "corto".into();
-        assert_eq!(s.session_name(), "kite: corto");
+        assert_eq!(s.session_name(), "corto");
     }
 
     #[test]
@@ -523,6 +525,9 @@ mod tests {
     #[test]
     fn parses_backgrounded_line() {
         let out = "backgrounded · 4ae6f6cf · kite: hola\n  claude agents   list sessions\n";
+        assert_eq!(parse_backgrounded_id(out).as_deref(), Some("4ae6f6cf"));
+        // Without `-n` there is no name after the id.
+        let out = "backgrounded · 4ae6f6cf\n  claude agents   list sessions\n";
         assert_eq!(parse_backgrounded_id(out).as_deref(), Some("4ae6f6cf"));
         assert_eq!(parse_backgrounded_id("something else"), None);
     }

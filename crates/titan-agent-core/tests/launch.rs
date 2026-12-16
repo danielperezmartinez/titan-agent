@@ -26,14 +26,12 @@ fn spec(agent: AgentCli) -> LaunchSpec {
 #[test]
 fn official_argv_preserves_the_brief_and_names_use_unicode_characters() {
     let claude = spec(AgentCli::ClaudeCode);
-    assert_eq!(claude.session_name(), "kite: Repair the example");
+    assert_eq!(claude.session_name(), "Repair the example");
     assert_eq!(
         claude.argv(),
         vec![
             "claude",
             "--bg",
-            "-n",
-            "kite: Repair the example",
             "--model",
             "opus[1m]",
             "--effort",
@@ -62,10 +60,10 @@ fn official_argv_preserves_the_brief_and_names_use_unicode_characters() {
         ]
     );
     let mut named = claude.clone();
-    named.brief = format!("\n  {}  \nignored", "界".repeat(40));
-    assert_eq!(named.session_name(), format!("kite: {}", "界".repeat(40)));
-    named.brief = format!("{}x", "界".repeat(40));
-    assert_eq!(named.session_name(), format!("kite: {}…", "界".repeat(40)));
+    named.brief = format!("\n  {}  \nignored", "界".repeat(60));
+    assert_eq!(named.session_name(), "界".repeat(60));
+    named.brief = format!("{}x", "界".repeat(60));
+    assert_eq!(named.session_name(), format!("{}…", "界".repeat(60)));
 }
 
 #[test]

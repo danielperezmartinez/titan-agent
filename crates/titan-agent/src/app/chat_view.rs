@@ -16,6 +16,7 @@ use gpui::{
 use serde_json::json;
 use titan_agent::chat::{ChatView, agent_field_hint, agent_status_line, can_send};
 use titan_agent::composer_menu::{self, Accept, Selection as MenuSelection, Trigger, TriggerKind};
+use titan_agent::conversation::crumb_name;
 use titan_agent_core::chat::{ChatAnswer, ChatStatus, MenuAction, MenuEntry};
 use titan_agent_core::discovery::codex_session;
 use titan_agent_core::protocol::{
@@ -650,7 +651,11 @@ impl MainView {
             ChatStatus::Waiting => ("[?]", theme::WARNING),
             ChatStatus::ReadOnly | ChatStatus::Unreadable => ("[!]", theme::WARNING),
         };
-        let hint = agent_field_hint(&view.state, &session.name, session.agent);
+        let hint = agent_field_hint(
+            &view.state,
+            crumb_name(&session.name, &session.project),
+            session.agent,
+        );
         self.chat_composer
             .update(cx, |c, _| c.set_placeholder(&hint));
         let key = view.session.clone();

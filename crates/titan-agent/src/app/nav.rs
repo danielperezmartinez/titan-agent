@@ -10,6 +10,7 @@ use gpui::{
     AnyElement, ClickEvent, Context, Div, ElementId, FontWeight, KeyDownEvent, Role, SharedString,
     Window, div, prelude::*, px,
 };
+use titan_agent::conversation::crumb_name;
 use titan_agent::reorder::{Slot, landing};
 use titan_agent_core::protocol::Request;
 use titan_agent_core::tree::{NavRow, TreeRow, build_rows, project_tree};
@@ -598,7 +599,7 @@ impl MainView {
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .text_color(color(if finished { theme::MUTE } else { theme::BODY }))
-                            .child(session.name.clone()),
+                            .child(crumb_name(&session.name, &session.project).to_string()),
                     )
                     .when(director, |d| {
                         d.child(

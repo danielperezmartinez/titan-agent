@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
+use crate::launch::name_start;
 use crate::project::{project_name, project_root, team_worktree};
 use crate::session::{AgentCli, Session, SessionKind, SessionState, short_model};
 
@@ -42,8 +43,11 @@ fn claude_session(entry: &Value) -> Option<Session> {
         _ => SessionKind::Other,
     };
     let state = claude_state(text("status").as_deref(), text("state").as_deref());
+    // Until Claude Code writes the session's title, its name is the whole
+    // first message (checked with 2.1.348).
     let name = text("name")
-        .filter(|name| !name.trim().is_empty())
+        .map(|name| name_start(&name))
+        .filter(|name| !name.is_empty())
         .unwrap_or_else(|| format!("claude {}", cli_id.chars().take(8).collect::<String>()));
     let pid = entry
         .get("pid")

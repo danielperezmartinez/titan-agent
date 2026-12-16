@@ -295,7 +295,7 @@ impl MainView {
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .child(session.name.clone()),
+                            .child(crumb_name(&session.name, &session.project).to_string()),
                     )
                     .child(agent_pill(session.agent, session.model.as_deref(), agent))
                     .child(div().flex_grow_1())

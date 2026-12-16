@@ -60,6 +60,20 @@ fn claude_agents_json_becomes_sessions() {
 }
 
 #[test]
+fn a_claude_session_without_title_shows_the_start_of_its_brief() {
+    let name = |name: &str| {
+        let agents = json!([{"id": "ab12cd34", "cwd": "/srv/demo/kite", "name": name}]);
+        parse_claude_agents(&agents.to_string()).unwrap()[0]
+            .name
+            .clone()
+    };
+    let brief = format!("\n  {}\nSecond line", "word ".repeat(30));
+    assert_eq!(name(&brief), format!("{}…", "word ".repeat(12).trim_end()));
+    assert_eq!(name("Color of the sky"), "Color of the sky");
+    assert_eq!(name(" \n "), "claude ab12cd34");
+}
+
+#[test]
 fn claude_agents_rejects_what_is_not_an_array() {
     assert!(parse_claude_agents("{}").is_err());
     assert!(parse_claude_agents("not json").is_err());
