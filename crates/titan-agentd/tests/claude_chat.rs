@@ -117,6 +117,21 @@ fn open(client: &mut Client) -> Value {
     }
 }
 
+/// `chat_open` once the daemon knows that the session has no process: it may
+/// have read the list before the test took the process out of it.
+fn open_asleep(client: &mut Client) -> Value {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let snapshot = open(client);
+        let detail = snapshot["state"]["detail"].as_str().unwrap_or_default();
+        if detail.starts_with("en pausa") {
+            return snapshot;
+        }
+        assert!(Instant::now() < deadline, "{snapshot}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// A raw hook client: sends `input` as `titan-agentd hook` does.
 fn hook(fake: &Fake, input: Value) -> BufReader<UnixStream> {
     let mut stream = UnixStream::connect(fake.root.join("agentd.sock")).unwrap();
@@ -251,7 +266,7 @@ fn a_message_wakes_a_session_without_a_process() {
         json!({"pid": null, "status": null, "state": "blocked"}),
     );
     let mut client = c.fake.connect();
-    let snapshot = open(&mut client);
+    let snapshot = open_asleep(&mut client);
     assert_eq!(snapshot["state"]["status"], "idle", "{snapshot}");
     let sent = send(&mut client, "-Despierta");
     assert_eq!(sent["result"]["outcome"], "started", "{sent}");
@@ -295,7 +310,7 @@ fn a_session_without_a_process_is_renamed_as_it_wakes() {
         json!({"pid": null, "status": null, "state": "blocked"}),
     );
     let mut client = c.fake.connect();
-    open(&mut client);
+    open_asleep(&mut client);
     let renamed = rename(&mut client, "Dormida");
     assert!(renamed.get("result").is_some(), "{renamed}");
     assert_eq!(
@@ -514,8 +529,7 @@ fn images_are_kept_and_go_mentioned_in_the_message() {
         r#"{{"type":"system","subtype":"turn_duration"}}"#
     )
     .unwrap();
-    client.state_with("idle");
-    std::thread::sleep(Duration::from_millis(400));
+    open_asleep(&mut client);
     let woken = client.request(
         "chat_send",
         json!({"session": session, "text": "", "images": [name]}),
