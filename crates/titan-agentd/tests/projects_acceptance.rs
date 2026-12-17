@@ -47,6 +47,7 @@ impl Fixture {
                 .env("TITAN_AGENTD_POLL_MS", "200")
                 .env("TITAN_AGENT_CONFIG_DIR", self.dir.join("config"))
                 .env("HOME", &self.dir)
+                .env_remove("XDG_CONFIG_HOME")
                 .env("FAKE_DIR", &self.dir)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())

@@ -503,6 +503,17 @@ fn images_are_kept_and_go_mentioned_in_the_message() {
     );
     // Without text, and to a session that has no process.
     entry(&claude.fake, json!({"status": "idle", "pid": null}));
+    // The turn ends: while it is open, a sent message counts as work for as
+    // long as `WAIT`.
+    let mut transcript = fs::OpenOptions::new()
+        .append(true)
+        .open(&claude.transcript)
+        .unwrap();
+    writeln!(
+        transcript,
+        r#"{{"type":"system","subtype":"turn_duration"}}"#
+    )
+    .unwrap();
     client.state_with("idle");
     std::thread::sleep(Duration::from_millis(400));
     let woken = client.request(

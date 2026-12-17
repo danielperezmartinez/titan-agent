@@ -35,6 +35,7 @@ fn codex_tui_that_exits_at_once_is_a_failed_launch() {
         .env("TITAN_AGENTD_CLAUDE", dir.join("claude"))
         .env("TITAN_AGENTD_CODEX", dir.join("codex"))
         .env("HOME", &dir)
+        .env_remove("XDG_CONFIG_HOME")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

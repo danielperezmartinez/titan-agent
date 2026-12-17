@@ -101,6 +101,7 @@ fn start(name: &str) -> Fixture {
         .env("TITAN_AGENTD_POLL_MS", "200")
         .env("FAKE_DIR", &dir)
         .env("HOME", &dir)
+        .env_remove("XDG_CONFIG_HOME")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
