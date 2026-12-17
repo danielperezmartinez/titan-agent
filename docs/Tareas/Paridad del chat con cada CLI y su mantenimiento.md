@@ -2,10 +2,10 @@
 Nombre: Paridad del chat con cada CLI y su mantenimiento
 Estado: En curso
 Resumen: 'Que el chat ofrezca las funciones propias de cada CLI (primero, Codex) y que un mantenimiento periódico por CLI, con tareas programadas, detecte sus novedades y cambios para adaptar la app poco a poco.'
-Decisiones: 'El usuario decide el 2026-12-16: cada CLI se reconoce «como su terminal» ([[Conversación con el aspecto de cada CLI]], propuesta hasta que la pruebe); en la primera tanda, las preguntas y la actividad completa de Codex; revisión semanal que solo informa. Sin decidir: dónde se programa y si es una tarea o una por CLI.'
+Decisiones: 'El usuario decide el 2026-12-16: cada CLI se reconoce «como su terminal» ([[Conversación con el aspecto de cada CLI]], propuesta hasta que la pruebe); en la primera tanda, las preguntas y la actividad completa de Codex; revisión semanal que solo informa. La hace Codex, en una sola tarea y solo si hay versiones nuevas (2026-12-17).'
 Bloqueada: []
 Fecha de creación: 2026-12-16T18:47:55+01:00
-Última modificación: 2026-12-16T22:50:00+01:00
+Última modificación: 2026-12-17T14:35:00+01:00
 ---
 
 # Paridad del chat con cada CLI y su mantenimiento
@@ -42,11 +42,6 @@ Fecha de creación: 2026-12-16T18:47:55+01:00
 - **Revisión**: semanal y solo informa. Las implementaciones las hace casi siempre
   Claude.
 
-## Por decidir con el usuario
-
-- En qué CLI se programa la revisión, y si es una tarea o una por CLI.
-- Dónde corre y dónde deja su informe.
-
 ## Causa de las preguntas sin responder
 
 `request_user_input_async` no manda una petición (`item/tool/requestUserInput`):
@@ -61,9 +56,26 @@ siguiente mensaje del usuario. Por eso:
 - la pregunta deja de esperar cuando el usuario escribe cualquier cosa;
 - no pone la sesión en «te necesita», porque no detiene nada.
 
-## Prompt de la revisión semanal
+## Revisión semanal
 
-Pendiente de que lo revise el usuario, en [[DANI, REVÍSALO - Prompt de la revisión semanal de las CLI]].
+En marcha desde el 2026-12-17. El usuario decide que la haga Codex, para guardar la
+cuota de Claude para las implementaciones. Vive en el equipo del usuario, fuera del repo:
+
+- **Cuándo**: `titan-agent-revision.timer` (systemd de usuario), los lunes a las 10:00
+  o al volver a iniciar sesión si el equipo estaba apagado.
+- **Qué hace** `~/.local/share/titan-agent-revisiones/revisar.sh`: compara la última
+  versión publicada de cada CLI con la última revisada. Actualiza Codex con pnpm si
+  hace falta. Sin versiones nuevas termina sin llamar a ningún modelo; si las hay,
+  `codex exec` revisa solo las CLI que cambian, sobre una copia de `origin/main`.
+- **Límites**: Codex solo puede escribir en la carpeta de las revisiones.
+- **Informes**: `~/.local/state/titan-agent-revisiones/informes/AAAA-MM-DD.md`. Los lee
+  el usuario y decide qué se implementa.
+- **Prompt**: `prompt.md`, junto al script. El texto que revisó el usuario está en
+  [[DANI, REVÍSALO - Prompt de la revisión semanal de las CLI]].
+
+Probado el 2026-12-17 con Luna y un encargo mínimo: actualiza Codex, deja el informe,
+no puede escribir fuera y una segunda pasada termina sin revisar. Falta el primer
+informe real.
 
 ## Criterios de finalización
 

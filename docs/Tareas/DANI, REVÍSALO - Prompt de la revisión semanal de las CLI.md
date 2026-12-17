@@ -2,10 +2,10 @@
 Nombre: DANI, REVÍSALO - Prompt de la revisión semanal de las CLI
 Estado: Pendiente
 Resumen: 'PARA DANI, el 2026-12-17: probar la canary #9 (0.10.0) y leer y corregir el prompt de la tarea programada que revisa cada semana las novedades de Claude Code y Codex, y decidir dónde se programa.'
-Decisiones: ''
+Decisiones: 'El usuario da por bueno el prompt y pide que la revisión la haga Codex, una vez por semana y solo si hay versión nueva, y que de paso actualice Codex (2026-12-17).'
 Bloqueada: []
 Fecha de creación: 2026-12-16T22:50:00+01:00
-Última modificación: 2026-12-16T23:05:00+01:00
+Última modificación: 2026-12-17T14:35:00+01:00
 ---
 
 # DANI, REVÍSALO - Prompt de la revisión semanal de las CLI
@@ -13,7 +13,7 @@ Fecha de creación: 2026-12-16T22:50:00+01:00
 ## Objetivo
 
 Esta tarea es para ti, Dani, no para un agente. Lee el prompt, corrígelo aquí mismo y
-decide lo que falta. Todavía no hay nada programado.
+decide lo que falta.
 
 Sale de [[Paridad del chat con cada CLI y su mantenimiento]]. Ya acordaste que la
 revisión sea semanal y que solo informe.
@@ -23,22 +23,26 @@ revisión sea semanal y que solo informe.
 Ábrela con `titan-agent-canary`, o pulsa «reiniciar» si ya está abierta. Si algo va
 mal, `scripts/canary.sh anterior` vuelve a la #8.
 
-- [ ] **Recuperar una sesión archivada:** en el resumen de titan-agent, al final,
+- [x] **Recuperar una sesión archivada:** en el resumen de titan-agent, al final,
   recupera una de las tres archivadas el 2026-12-16 (p. ej. «Pegado de imágenes en el
   chat»). Debe conservar la conversación. Saldrá como «te necesita» hasta que le
   escribas.
-- [ ] **Archivar:** vuelve a archivarla con clic derecho. Debe salir de la lista y
+- [x] **Archivar:** vuelve a archivarla con clic derecho. Debe salir de la lista y
   quedar en «archivadas».
-- [ ] **Panel derecho:** se abre y se cierra con `[i] detalle`, cambia de ancho
+- [x] **Panel derecho:** se abre y se cierra con `[i] detalle`, cambia de ancho
   arrastrando el borde, y el contexto usado cuadra.
-- [ ] **Parpadeo:** el `[>]` de una sesión que trabaja se atenúa con suavidad.
-- [ ] **Preguntas de Codex:** pídele que te haga una pregunta y respóndela en el chat.
+- [x] **Parpadeo:** el `[>]` de una sesión que trabaja se atenúa con suavidad.
+- [x] **Preguntas de Codex:** pídele que te haga una pregunta y respóndela en el chat.
   Si está trabajando, la respuesta espera a que acabe el turno.
-- [ ] **Actividad de Codex:** las líneas `▸` se despliegan y se pliegan.
+- [x] **Actividad de Codex:** las líneas `▸` se despliegan y se pliegan.
 - [ ] **Pegar una imagen** con Ctrl+V, en el chat y en «Nueva sesión», con Claude Code
   y con Codex.
-- [ ] **Soltar una imagen** con el ratón en los mismos sitios. Nadie lo ha probado.
-- [ ] **«Otra»:** en una pregunta real de Claude Code, escribe tu respuesta y pulsa
+  ANOTACIÓN DE DANI: Arrastrando la imagen funciona en codex y en claude, pero con control+V o con control+shift+V no funciona, no sé si es cosa de estar conectado por escritorio remoto (titan-ssh y el de windows) o que realmente no funciona. Yo creo que el problema está en algo del portapapeles más que en nuestra app pero habrá que comprobarlo de alguna forma.
+  - Revisado el 2026-12-17: KRDP (escritorio remoto de Windows) y el portapapeles de
+    titan-ssh solo pasan texto, así que la imagen no llega a este PC. Falta
+    confirmarlo pegando una imagen copiada en este mismo PC.
+- [x] **Soltar una imagen** con el ratón en los mismos sitios. Nadie lo ha probado.
+- [x] **«Otra»:** en una pregunta real de Claude Code, escribe tu respuesta y pulsa
   Enter.
 - [ ] **Versión:** si todo va bien, confirma que será la 0.10.0 para preparar la PR.
 
@@ -48,16 +52,21 @@ Fallos que encuentres:
 
 ## Qué decidir sobre el prompt
 
-- [ ] El prompt está bien, o ya está corregido.
-- [ ] ¿Una tarea para todas las CLI o una por CLI? Recomendación: una, porque casi
+- [x] El prompt está bien, o ya está corregido.
+- [x] ¿Una tarea para todas las CLI o una por CLI? Recomendación: una, porque casi
   todo el trabajo es comparar con el código de la app.
-- [ ] ¿En qué CLI se programa, con qué modelo, y qué día y hora? Tiene que correr en
+- [x] ¿En qué CLI se programa, con qué modelo, y qué día y hora? Tiene que correr en
   este equipo, porque compara las versiones instaladas.
-- [ ] ¿Dónde deja el informe? El prompt lo guarda fuera del repo, en
+- [x] ¿Dónde deja el informe? El prompt lo guarda fuera del repo, en
   `~/.local/state/titan-agent-revisiones/`.
-- [ ] ¿Añadir las ADR 0021 (archivar) y 0022 (imágenes) a las que lee? El prompt se
+- [x] ¿Añadir las ADR 0021 (archivar) y 0022 (imágenes) a las que lee? El prompt se
   escribió antes de integrarlas. Recomendación: sí, y también lo que usan de las CLI:
   `claude rm`, `claude --bg --resume` y `codex --image`.
+
+Queda programada para los lunes a las 10:00 con Codex; los detalles están en
+[[Paridad del chat con cada CLI y su mantenimiento]]. El prompt que se ejecuta es el de
+abajo adaptado (material ya recogido, ADR 0021 y 0022), en
+`~/.local/share/titan-agent-revisiones/prompt.md`.
 
 ## Prompt
 
