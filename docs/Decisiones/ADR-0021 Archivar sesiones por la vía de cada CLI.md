@@ -8,7 +8,7 @@ Consecuencias: Lo archivado también sale de `claude agents` y de Codex. En Clau
 Reemplaza: []
 Reemplazada por: []
 Fecha de creación: 2026-12-16T19:23:00+01:00
-Última modificación: 2026-12-16T21:23:22+01:00
+Última modificación: 2026-12-17T11:30:00+01:00
 ---
 
 # ADR-0021 · Archivar sesiones por la vía de cada CLI
@@ -29,7 +29,8 @@ Claude Code Desktop, con Claude Code y con Codex. Comprobado con Claude Code
 
 - `claude rm` borra también el worktree que Claude Code creó para la sesión, con lo
   que git ignora. Si hay cambios sin commit o commits sin subir, no borra nada ni
-  quita la sesión, **pero ya la ha detenido**.
+  quita la sesión, **pero ya la ha detenido**. Desde entonces `claude agents --json`
+  no la incluye, solo con `--all`, y `claude rm` se puede repetir.
 - El estado «archivada» de Claude Code Desktop es de esa aplicación; la CLI no lo
   ve.
 
@@ -47,7 +48,11 @@ Claude Code Desktop, con Claude Code y con Codex. Comprobado con Claude Code
    deja de estar archivada.
 6. Las archivadas se ven en el resumen de su proyecto, con «recuperar». Recuperar
    no gasta un turno.
-7. Eliminar una conversación no entra en esta decisión.
+7. Si `claude rm` se niega, la sesión sigue en la lista como terminada y se puede
+   archivar otra vez. El daemon la guarda en `archived.json` (`kept`) hasta que se
+   archiva, Claude Code vuelve a listarla o deja de estar en `--all`, que se mira
+   cada 30 s solo mientras haya alguna.
+8. Eliminar una conversación no entra en esta decisión.
 
 ## Alternativas consideradas
 

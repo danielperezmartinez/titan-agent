@@ -4,29 +4,37 @@
 //! with Claude Code 2.1.348 and Codex 0.178.
 //!
 //! Claude Code has no list of the sessions taken out of its own, so the
-//! daemon keeps one, `archived.json`, for both CLIs.
+//! daemon keeps one, `archived.json`, for both CLIs. It also has the
+//! sessions that `claude rm` stopped and refused to remove, which `claude
+//! agents --json` no longer lists (only with `--all`).
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use titan_agent_core::archive::{
-    ARCHIVE_FILE, ArchivedSession, parse_archive, render_archive, settle_archive,
+    ARCHIVE_FILE, ARCHIVE_GRACE_MS, Archive, ArchivedSession, KeptSession, parse_archive,
+    render_archive, settle_archive, settle_kept,
 };
+use titan_agent_core::discovery::parse_claude_agents;
 use titan_agent_core::launch::parse_backgrounded_id;
 use titan_agent_core::session::{AgentCli, Session, SessionKind, SessionState};
 
 use super::{Hub, State, broadcast_snapshot, launch::run_once, now_ms, rebuild};
+use crate::claude::run_with_timeout;
 use crate::codex::{CodexClient, socket_path as codex_socket_path};
 
 type Failure = (&'static str, String);
 
 /// How long `claude rm` and `claude --bg --resume` may take.
 const LIMIT: Duration = Duration::from_secs(45);
+/// How often the kept sessions are looked for in `claude agents --all`.
+pub(crate) const KEPT_CHECK: Duration = Duration::from_secs(30);
 
 /// `archived.json` in the settings folder.
 pub(super) struct ArchiveStore {
     path: Option<PathBuf>,
     list: Vec<ArchivedSession>,
+    kept: Vec<KeptSession>,
     /// Why the file could not be read: it is then never written.
     unreadable: Option<String>,
 }
@@ -39,18 +47,19 @@ impl ArchiveStore {
             Some(Err(error)) if error.kind() != std::io::ErrorKind::NotFound => {
                 Err(format!("no se pudo leer {ARCHIVE_FILE}: {error}"))
             }
-            _ => Ok(Vec::new()),
+            _ => Ok(Archive::default()),
         };
-        let (list, unreadable) = match read {
-            Ok(list) => (list, None),
+        let (archive, unreadable) = match read {
+            Ok(archive) => (archive, None),
             Err(error) => {
                 eprintln!("titan-agentd: {error}");
-                (Vec::new(), Some(error))
+                (Archive::default(), Some(error))
             }
         };
         ArchiveStore {
             path,
-            list,
+            list: archive.sessions,
+            kept: archive.kept,
             unreadable,
         }
     }
@@ -60,9 +69,12 @@ impl ArchiveStore {
         self.list.iter().rev().cloned().collect()
     }
 
-    /// Takes the archived sessions out of what the CLIs list.
+    /// Takes the archived sessions out of what the CLIs list, and adds the
+    /// ones that were stopped but not archived.
     pub(super) fn settle(&mut self, sessions: &mut Vec<Session>) {
-        if settle_archive(&mut self.list, sessions, now_ms()) {
+        let now = now_ms();
+        let archived = settle_archive(&mut self.list, sessions, now);
+        if settle_kept(&mut self.kept, sessions, now) || archived {
             self.save_or_log();
         }
     }
@@ -87,7 +99,11 @@ impl ArchiveStore {
             std::fs::create_dir_all(dir).map_err(fail)?;
         }
         let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-        std::fs::write(&tmp, render_archive(&self.list)).map_err(fail)?;
+        let archive = Archive {
+            sessions: self.list.clone(),
+            kept: self.kept.clone(),
+        };
+        std::fs::write(&tmp, render_archive(&archive)).map_err(fail)?;
         std::fs::rename(&tmp, path).map_err(|error| {
             let _ = std::fs::remove_file(&tmp);
             fail(error)
@@ -130,7 +146,12 @@ impl Hub {
                     "es una sesión de otro terminal: ciérrala allí".into(),
                 ));
             }
-            AgentCli::ClaudeCode => claude_rm(&self.config.claude, &session.cli_id)?,
+            AgentCli::ClaudeCode => {
+                if let Err(refused) = claude_rm(&self.config.claude, &session.cli_id) {
+                    self.keep(&session);
+                    return Err(refused);
+                }
+            }
         }
         let mut state = self.lock();
         // Its terminal has nothing to show any more.
@@ -139,12 +160,48 @@ impl Hub {
                 let _ = terminal.killer.kill();
             }
         }
+        state.archive.kept.retain(|k| k.session.key != key);
         state.archive.list.retain(|a| a.key != key);
         let archived = ArchivedSession::new(&session, now_ms());
         state.archive.list.push(archived);
         state.archive.save_or_log();
         refresh(&mut state);
         Ok(())
+    }
+
+    /// `claude rm` said no: if Claude Code still has the session, it goes on
+    /// in the list, stopped, so that it can be archived again.
+    fn keep(&self, session: &Session) {
+        if claude_has(&self.config.claude).is_ok_and(|keys| !keys.contains(&session.key)) {
+            return;
+        }
+        let mut state = self.lock();
+        state.archive.kept.retain(|k| k.session.key != session.key);
+        state.archive.kept.push(KeptSession::new(session, now_ms()));
+        state.archive.save_or_log();
+        refresh(&mut state);
+    }
+
+    /// Forgets the kept sessions that Claude Code no longer has (removed from
+    /// a terminal). Costs nothing when there are none.
+    pub fn check_kept(&self) {
+        if self.lock().archive.kept.is_empty() {
+            return;
+        }
+        let Ok(keys) = claude_has(&self.config.claude) else {
+            return;
+        };
+        let now = now_ms();
+        let mut state = self.lock();
+        let before = state.archive.kept.len();
+        state
+            .archive
+            .kept
+            .retain(|k| keys.contains(&k.session.key) || now - k.kept_ms < ARCHIVE_GRACE_MS);
+        if state.archive.kept.len() != before {
+            state.archive.save_or_log();
+            refresh(&mut state);
+        }
     }
 
     pub(super) fn restore(&self, key: &str) -> Result<(), Failure> {
@@ -195,6 +252,18 @@ impl Hub {
 fn refresh(state: &mut State) {
     rebuild(state);
     broadcast_snapshot(state, false);
+}
+
+/// The keys of every session Claude Code has, also the stopped ones.
+fn claude_has(program: &str) -> Result<Vec<String>, String> {
+    let output = run_with_timeout(
+        std::process::Command::new(program).args(["agents", "--json", "--all"]),
+        Duration::from_secs(15),
+    )?;
+    Ok(parse_claude_agents(&output)?
+        .into_iter()
+        .map(|s| s.key)
+        .collect())
 }
 
 /// `claude rm <id>` stops the session and takes it out of the list, with the

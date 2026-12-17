@@ -134,8 +134,13 @@ fn spawn_claude_poller(hub: Arc<Hub>) {
     std::thread::spawn(move || {
         let mut source =
             claude::ClaudeSource::new(hub.config.claude.clone(), hub.config.home.clone());
+        let mut checked: Option<std::time::Instant> = None;
         loop {
             hub.set_source(AgentCli::ClaudeCode, source.sessions());
+            if checked.is_none_or(|at| at.elapsed() >= hub::KEPT_CHECK) {
+                checked = Some(std::time::Instant::now());
+                hub.check_kept();
+            }
             std::thread::sleep(hub.config.poll);
         }
     });

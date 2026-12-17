@@ -5,7 +5,7 @@ Resumen: 'Archivar y recuperar sesiones de Claude Code y Codex desde la app, pan
 Decisiones: '[[ADR-0021 Archivar sesiones por la vía de cada CLI]] y [[Panel de detalle, parpadeo y sesiones archivadas]], propuestas hasta que el usuario las pruebe. Los límites de uso quedan fuera del panel por decisión del usuario.'
 Bloqueada: []
 Fecha de creación: 2026-12-16T19:23:00+01:00
-Última modificación: 2026-12-17T09:30:00+01:00
+Última modificación: 2026-12-17T11:30:00+01:00
 ---
 
 # Archivar sesiones, panel de detalle y parpadeo
@@ -39,14 +39,19 @@ Peticiones del usuario del 2026-12-16 para la 0.10.0, junto a
   10 ms en responder.
 - Falta la prueba del usuario.
 
-Fallos conocidos, encontrados el 2026-12-16 por la sesión que integró la rama y sin
-corregir (si se corrigen antes de integrar la PR lo decide el usuario):
+Corregido el 2026-12-17, a petición del usuario: si `claude rm` se negaba a archivar,
+la sesión desaparecía de la app y no se podía reintentar. Claude Code la deja parada
+y `claude agents --json` ya no la incluye (solo con `--all`). Ahora el daemon la
+conserva en la lista. Comprobado con Claude Code 2.1.351 y sesiones desechables: con
+un commit sin subir y con cambios sin commit, tras reiniciar el daemon, al
+reintentarlo y al borrarla desde el terminal.
 
-- Si `claude rm` rechaza archivar porque hay commits sin subir, la sesión queda
-  detenida y el daemon deja de listarla: `session_archive` da `unknown_session` y
-  no se puede reintentar desde la app.
+Fallo conocido, encontrado el 2026-12-16 por la sesión que integró la rama y sin
+corregir:
+
 - La app avisa de que se puede borrar el worktree, pero al archivar tres sesiones
-  sus worktrees siguieron en disco. Causa sin investigar.
+  sus worktrees siguieron en disco. Causa sin investigar; en las
+  pruebas del 2026-12-17 sí se borró.
 
 ## Resultado
 

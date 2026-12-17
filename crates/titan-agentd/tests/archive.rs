@@ -13,8 +13,9 @@ use support::{Client, Fake, WAIT};
 
 const KEY: &str = "cl:s-1";
 
-/// The fake `claude`: `rm` takes the session out of the list unless
-/// `<root>/dirty` exists, and `--bg --resume` puts it back.
+/// The fake `claude`: `rm` takes the session out of the list and, if
+/// `<root>/dirty` exists, only out of the one without `--all`, as Claude Code
+/// does with a session it stops and keeps. `--bg --resume` puts it back.
 fn claude(fake: &Fake, status: &str) {
     let session = json!([{"id": "abcd1234", "pid": 1, "sessionId": "s-1",
         "cwd": fake.root.join("gone"), "kind": "background", "name": "prueba",
@@ -23,18 +24,23 @@ fn claude(fake: &Fake, status: &str) {
     fs::write(fake.root.join("agents.json"), session.to_string()).unwrap();
     let script = r#"#!/bin/sh
 cd "$FIXTURE_ROOT"
-if [ "$1" = agents ]; then cat agents.json; exit 0; fi
+if [ "$1" = agents ]; then
+    if [ "$3" = --all ] && [ ! -e removed ]; then cat full.json; else cat agents.json; fi
+    exit 0
+fi
 printf '%s\n' "$*" >> cli-calls
 if [ "$1" = rm ]; then
+    echo '[]' > next.json && mv next.json agents.json
     if [ -e dirty ]; then
         echo "kept $2 — its worktree is still at “/p/w”" >&2
         echo "  The worktree has uncommitted changes. Deleting it would lose them." >&2
         exit 1
     fi
-    echo '[]' > next.json && mv next.json agents.json
+    touch removed
     echo "removed $2"
 fi
 if [ "$1" = --bg ]; then
+    rm -f removed
     cp full.json next.json && mv next.json agents.json
     echo 'backgrounded · abcd1234 (idle — send a prompt to start)'
 fi
@@ -135,8 +141,29 @@ fn a_session_that_works_or_has_unsaved_work_stays() {
     assert!(text.contains("sin commit"), "{text}");
     assert!(
         find(&fake, "archived.json")
-            .is_none_or(|f| { !fs::read_to_string(f).unwrap().contains(KEY) })
+            .is_none_or(|f| { archive_of(&f)["sessions"].as_array().unwrap().is_empty() })
     );
+
+    // Claude Code stopped it and does not list it any more: here it stays,
+    // finished, and is archived once its work is safe.
+    let finished = |e: &Value| {
+        let mut sessions = e["sessions"].as_array().unwrap().iter();
+        sessions.any(|s| s["key"] == KEY && s["state"]["finished"]["failed"] == false)
+    };
+    snapshot(&mut client, finished);
+    std::thread::sleep(std::time::Duration::from_millis(400));
+    fs::remove_file(fake.root.join("dirty")).unwrap();
+    let done = client.request("session_archive", json!({"session": KEY}));
+    assert!(done.get("result").is_some(), "{done}");
+    let after = snapshot(&mut client, |e| !lists(e, KEY));
+    assert_eq!(after["archived"][0]["key"], KEY);
+    assert_eq!(calls(&fake), ["rm abcd1234", "rm abcd1234"]);
+    let file = archive_of(&find(&fake, "archived.json").unwrap());
+    assert!(file.get("kept").is_none(), "{file}");
+}
+
+fn archive_of(file: &std::path::Path) -> Value {
+    serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
 }
 
 #[test]

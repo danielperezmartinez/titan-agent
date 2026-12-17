@@ -29,6 +29,7 @@ use crate::claude::run_with_timeout;
 use crate::codex::{CodexClient, socket_path as codex_socket_path};
 
 mod archive;
+pub(crate) use archive::KEPT_CHECK;
 mod chat;
 mod hooks;
 mod images;
