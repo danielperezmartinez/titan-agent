@@ -5,7 +5,7 @@ Resumen: 'Archivar y recuperar sesiones de Claude Code y Codex desde la app, pan
 Decisiones: '[[ADR-0021 Archivar sesiones por la vía de cada CLI]] y [[Panel de detalle, parpadeo y sesiones archivadas]], propuestas hasta que el usuario las pruebe. Los límites de uso quedan fuera del panel por decisión del usuario.'
 Bloqueada: []
 Fecha de creación: 2026-12-16T19:23:00+01:00
-Última modificación: 2026-12-16T22:50:00+01:00
+Última modificación: 2026-12-17T09:30:00+01:00
 ---
 
 # Archivar sesiones, panel de detalle y parpadeo
@@ -38,6 +38,15 @@ Peticiones del usuario del 2026-12-16 para la 0.10.0, junto a
 - Corregido de paso: el saludo inicial con Codex fallaba a veces si tardaba más de
   10 ms en responder.
 - Falta la prueba del usuario.
+
+Fallos conocidos, encontrados el 2026-12-16 por la sesión que integró la rama y sin
+corregir (si se corrigen antes de integrar la PR lo decide el usuario):
+
+- Si `claude rm` rechaza archivar porque hay commits sin subir, la sesión queda
+  detenida y el daemon deja de listarla: `session_archive` da `unknown_session` y
+  no se puede reintentar desde la app.
+- La app avisa de que se puede borrar el worktree, pero al archivar tres sesiones
+  sus worktrees siguieron en disco. Causa sin investigar.
 
 ## Resultado
 

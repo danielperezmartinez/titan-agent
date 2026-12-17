@@ -8,7 +8,7 @@ Consecuencias: Desaparece el «active writer» con titan-team solo si titan-team
 Reemplaza: []
 Reemplazada por: []
 Fecha de creación: 2026-11-17T23:15:00+01:00
-Última modificación: 2026-12-16T18:36:22+01:00
+Última modificación: 2026-12-17T09:20:00+01:00
 ---
 
 # ADR-0012 · Chat de sesión sobre las vías oficiales de cada CLI
@@ -29,7 +29,7 @@ prueba manual del usuario mostró que el flujo no se entiende
 El usuario propone un **chat**: escribe en un campo, ve las respuestas como
 conversación y la app entrega el mensaje a la sesión sin romper la
 comunicación entre agentes. Encaja además con la app de Android
-([[Tareas/Fase 4 - Acceso desde Android en titan-ssh|Fase 4]]), donde un chat
+([[Tareas/Fase 4 - Interfaz adaptable para usarla desde el móvil|Fase 4]]), donde un chat
 es mucho más usable que un terminal.
 
 La investigación se hizo el 2026-11-17 con Codex 0.169.0 y Claude Code

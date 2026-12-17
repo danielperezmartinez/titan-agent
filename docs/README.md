@@ -354,9 +354,10 @@ los agentes:
 ### 5. Framework/stack
 
 - **Rust** para toda la aplicación, con el objetivo de minimizar memoria y CPU.
-- **Escritorio (Linux y Windows): GPUI.** Android no tiene app propia: será un
-  plugin de titan-ssh, después del escritorio. Ver
-  [[Decisiones/ADR-0003 Rust con GPUI en escritorio y Android dentro de titan-ssh]].
+- **Escritorio (Linux y Windows): GPUI.** Android no tiene app propia: se
+  usa esta misma ventana con las aplicaciones remotas de titan-ssh, más un plugin
+  pequeño solo para notificaciones. Ver
+  [[Decisiones/ADR-0023 Rust con GPUI y móvil por las apps remotas de titan-ssh]].
 - La app es una **torre de control**, no un orquestador: no envía prompts por su
   cuenta ni toca credenciales de las CLI, y solo lanza sesiones con las
   salvaguardas de
@@ -463,7 +464,8 @@ ventana.
   la configuración vigente es la de [[Tareas/Equipo v7]]. **En pausa desde el
   2026-12-11** ([[Tareas/Cerrar la línea del equipo antes de la pausa]]); lo
   que queda por corregir está en [[Tareas/Carencias pendientes del equipo]].
-- **Remoto**: más adelante, desde Android a través de titan-ssh.
+- **Remoto**: más adelante, desde el móvil con las aplicaciones remotas de
+  titan-ssh. Ver [[Tareas/Fase 4 - Interfaz adaptable para usarla desde el móvil]].
 
 Plan de construcción por fases:
 [[Tareas/Implementar titan-agent v1 por fases]].
