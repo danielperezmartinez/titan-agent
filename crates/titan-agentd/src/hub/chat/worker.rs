@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use serde_json::{Value, json};
 use titan_agent_core::chat::ChatAnswer;
 use titan_agent_core::chat::codex::{ChatUpdate, CodexChat, codex_menu, skill_inputs};
+use titan_agent_core::facts::codex_context;
 use titan_agent_core::protocol::{ChatSendResult, ChatSnapshot, Event, SendOutcome};
 
 use super::super::Hub;
@@ -125,11 +126,17 @@ impl Worker {
         socket: &std::path::Path,
     ) -> Result<Worker, String> {
         let stream = UnixStream::connect(socket).map_err(|e| format!("Codex: {e}"))?;
+        // The short wait between two looks at the commands is only for
+        // after the handshake, which fails if it is not answered in time.
         stream
-            .set_read_timeout(Some(Duration::from_millis(10)))
+            .set_read_timeout(Some(REQUEST_LIMIT))
             .map_err(|e| e.to_string())?;
         let (socket, _) = tungstenite::client::client("ws://localhost/", stream)
             .map_err(|e| format!("handshake con Codex: {e}"))?;
+        socket
+            .get_ref()
+            .set_read_timeout(Some(Duration::from_millis(10)))
+            .map_err(|e| e.to_string())?;
         let mut worker = Worker {
             chat: CodexChat::new(&session, &thread),
             hub,
@@ -173,11 +180,12 @@ impl Worker {
                     .filter(|t| t.get("status").and_then(Value::as_str) == Some("inProgress"))
             {
                 worker.chat.apply(&json!({"method": "turn/started",
-                    "params": {"threadId": thread, "turn": {"id": turn.get("id")}}}));
+                    "params": {"threadId": thread, "turn": {"id": turn.get("id"), "startedAt": turn.get("startedAt")}}}));
             }
         }
         let queue = worker.request("thread/queue/list", json!({"threadId": thread}))?;
         worker.chat.set_queue(&queue);
+        worker.chat.settle_asked();
         Ok(worker)
     }
 
@@ -268,6 +276,14 @@ impl Worker {
             let _ = self.refresh_queue();
             return;
         }
+        if message.get("method").and_then(Value::as_str) == Some("thread/tokenUsage/updated")
+            && thread == Some(self.thread.as_str())
+        {
+            if let Some(context) = message.get("params").and_then(codex_context) {
+                self.hub.set_context(&self.session, context);
+            }
+            return;
+        }
         for update in self.chat.apply(message) {
             self.publish(update);
         }
@@ -301,8 +317,8 @@ impl Worker {
             Command::Snapshot(reply) => {
                 let _ = reply.send(Ok(self.snapshot()));
             }
-            Command::Send(text, reply) => {
-                let _ = reply.send(self.send_message(&text).map_err(codex));
+            Command::Send(text, images, reply) => {
+                let _ = reply.send(self.send_message(&text, &images).map_err(codex));
             }
             Command::Unqueue(id, reply) => {
                 let thread = self.thread.clone();
@@ -362,7 +378,7 @@ impl Worker {
                 let _ = reply.send(files.map_err(codex));
             }
             // Claude Code's only.
-            Command::Hook(..) | Command::HookGone(_) | Command::Close => {}
+            Command::Close => {}
         }
     }
 
@@ -378,10 +394,19 @@ impl Worker {
 
     /// Always through the official queue: it starts at once when the
     /// thread is free, and waits for the turn in progress otherwise.
-    fn send_message(&mut self, text: &str) -> Result<Value, String> {
+    fn send_message(&mut self, text: &str, images: &[String]) -> Result<Value, String> {
         // Without the skills, a `$skill` would go without its input.
         let skills = self.skills()?;
-        let mut input = vec![json!({"type": "text", "text": text})];
+        let mut input = Vec::new();
+        if !text.trim().is_empty() {
+            input.push(json!({"type": "text", "text": text}));
+        }
+        // Codex reads the files now and keeps the images with the message.
+        input.extend(
+            images
+                .iter()
+                .map(|path| json!({"type": "localImage", "path": path})),
+        );
         input.extend(skill_inputs(text, &skills));
         let thread = self.thread.clone();
         let added = self.request(
@@ -409,6 +434,16 @@ impl Worker {
     }
 
     fn answer(&mut self, request: &str, answer: &ChatAnswer) -> Result<Value, Failure> {
+        // A question asked without waiting takes the user's next message as
+        // its answer: it goes like any other, through the queue.
+        if let Some(message) = self.chat.asked_message(request, answer) {
+            let text = message.map_err(|error| ("request_gone", error))?;
+            self.send_message(&text, &[])
+                .map_err(|error| ("codex", error))?;
+            self.chat.asked_answered(request);
+            self.publish(ChatUpdate::State);
+            return Ok(json!({}));
+        }
         let (rpc, result, note) = self
             .chat
             .answer(request, answer)

@@ -30,7 +30,8 @@
 #
 # A scene may set, besides the window's own variables, TITAN_AGENT_DEMO_SIZE
 # (its window size, WxH) and TITAN_AGENT_DEMO_KEYS (keys the window applies
-# 1.5 s after opening: text, {enter}, {shift-enter}, {ctrl-n}, {pause 500};
+# 1.5 s after opening: text, {enter}, {shift-enter}, {ctrl-n}, {pause 500},
+# {down X Y}, {drag X Y} and {up X Y} for the mouse;
 # syntax in crates/titan-agent/src/demo.rs). The invented config folder has
 # a projects.json (ADR-0014) with an imported project without sessions, one
 # whose folder is gone and web-notas left out (its sessions go to "otras
@@ -47,7 +48,7 @@ RUNTIME=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}
 # The data lives outside the repo and outside HOME: inside a worktree
 # (.claude/worktrees/, .agents/worktrees/) every demo project would group
 # under this repo, and a path under HOME would show the user's name in the
-# captures (the "se ejecutará" line prints the absolute folder). It is
+# captures (a session's bar prints its folder). It is
 # rewritten on every `up`.
 DIR=${TITAN_DEMO_DIR:-$RUNTIME/titan-agent-demo-$(printf %s "$ROOT" | cksum | cut -d' ' -f1)}
 SHOTS=${TITAN_DEMO_SHOTS:-$ROOT/.previa/demo}
@@ -72,11 +73,31 @@ stop() {
 # Scenes: name, description and the variables the window reads. Each scene
 # sets its own variables here, so a capture never depends on the caller's
 # shell splitting words.
-SCENES="inicio terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho chat-desplegado chat-claude chat-plan act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
+SCENES="inicio arrastrar arrastrado rueda-arbol rueda-chat barra-chat ancho menu-sesion menu-proyecto archivar archivada recuperada detalle-ancho detalle-cerrado renombrar campo-markdown campo-deshacer terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes ajustes-hook grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho chat-desplegado chat-claude chat-plan chat-pregunta chat-preguntas chat-preguntas-varias chat-preguntas-revisar chat-espera chat-otra chat-otra-enviada chat-seleccion chat-imagenes chat-imagenes-enviadas nueva-imagen codex codex-desplegado codex-respuesta act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
+
+# From the header of recetas to the upper half of titan-ssh (1440x900).
+# The pause lets the sessions arrive: before, the header is elsewhere.
+DRAG_RECETAS="{pause 3000}{down 120 458}{drag 120 440}{drag 120 300}{drag 120 190}"
 
 describe() {
   case "$1" in
     inicio) echo "árbol de proyectos importados (uno sin sesiones, uno borrado) y otras carpetas" ;;
+    arrastrar) echo "árbol con recetas a medio arrastrar sobre titan-ssh: línea de destino y etiqueta" ;;
+    arrastrado) echo "árbol tras soltar recetas encima de titan-ssh" ;;
+    rueda-arbol) echo "árbol más alto que la ventana, bajado con la rueda" ;;
+    rueda-chat) echo "chat largo subido con la rueda desde el final" ;;
+    barra-chat) echo "chat movido arrastrando su barra de desplazamiento" ;;
+    ancho) echo "columna de proyectos ensanchada arrastrando su borde" ;;
+    menu-sesion) echo "menú contextual de una sesión de Claude Code" ;;
+    menu-proyecto) echo "menú contextual de un proyecto importado" ;;
+    archivar) echo "menú de archivar una sesión de un worktree: pide confirmación" ;;
+    archivada) echo "la misma, archivada: resumen del proyecto con sus archivadas" ;;
+    recuperada) echo "una sesión archivada, de vuelta en el árbol y abierta" ;;
+    detalle-ancho) echo "panel de detalle ensanchado arrastrando su borde" ;;
+    detalle-cerrado) echo "chat con el panel de detalle cerrado con [i]" ;;
+    renombrar) echo "nombre de una sesión en edición en su fila (F2)" ;;
+    campo-markdown) echo "campo con listas, números, cita, código y negrita" ;;
+    campo-deshacer) echo "campo tras escribir dos palabras y pegar, y deshacer una" ;;
     terminal) echo "terminal de la sesión del director (claude attach falso)" ;;
     filtro) echo "árbol filtrado por «sftp»" ;;
     nueva) echo "nueva sesión con un encargo escrito" ;;
@@ -95,6 +116,7 @@ describe() {
     nueva-menu) echo "nueva sesión con el menú de modelo abierto" ;;
     nueva-error) echo "nueva sesión con un lanzamiento rechazado" ;;
     ajustes) echo "ajustes por defecto de nueva sesión" ;;
+    ajustes-hook) echo "ajustes con el hook de Claude Code puesto para todas las sesiones" ;;
     grafo) echo "monitor de la directora sftp renombrar, vista grafo (revisor trabajando)" ;;
     carriles) echo "monitor de la directora sftp renombrar, vista carriles" ;;
     mesa) echo "monitor de la directora sftp renombrar, vista mesa" ;;
@@ -107,7 +129,21 @@ describe() {
     chat-estrecho) echo "chat de la aprobación en una ventana estrecha" ;;
     chat-desplegado) echo "chat de Sol con el razonamiento y el diff desplegados (markdown)" ;;
     chat-claude) echo "chat de una sesión de Claude Code libre (transcripción inventada)" ;;
-    chat-plan) echo "chat de Claude Code con un plan que espera (hook ExitPlanMode)" ;;
+    chat-imagenes) echo "campo del chat con dos imágenes adjuntas y texto" ;;
+    chat-imagenes-enviadas) echo "las mismas imágenes, enviadas: miniaturas en el mensaje" ;;
+    nueva-imagen) echo "borrador de sesión nueva con una imagen adjunta" ;;
+    chat-seleccion) echo "chat con texto seleccionado de varios bloques" ;;
+    codex) echo "chat de Codex con su aspecto: turno acabado plegado, actividad y pregunta sin espera" ;;
+    codex-desplegado) echo "la misma sesión de Codex con toda su actividad desplegada" ;;
+    codex-respuesta) echo "la pregunta de Codex con una respuesta propia escrita" ;;
+    chat-otra-enviada) echo "la misma respuesta, enviada con Enter" ;;
+    chat-otra) echo "respuesta propia escrita dentro de la pregunta («otra»)" ;;
+    chat-pregunta) echo "pregunta de Claude Code que llegó con su chat cerrado" ;;
+    chat-preguntas) echo "tres preguntas de Claude Code en pestañas: la primera" ;;
+    chat-preguntas-varias) echo "la segunda, de varias opciones, tras elegir en la primera" ;;
+    chat-preguntas-revisar) echo "la pestaña enviar, con una pregunta sin responder" ;;
+    chat-espera) echo "sesión que espera en el terminal una respuesta que no llegó al chat" ;;
+    chat-plan) echo "chat de Claude Code con un plan que espera que llegó con su chat cerrado" ;;
     act-lista) echo "aviso [^] con una versión nueva lista (actualizar)" ;;
     act-estrecho) echo "aviso [^] con una versión lista en una ventana estrecha (1000x800)" ;;
     act-descarga) echo "aviso [^] descargando la versión nueva" ;;
@@ -124,7 +160,23 @@ describe() {
 scene_env() {
   case "$1" in
     inicio) ;;
-    terminal) export TITAN_AGENT_SELECT="sftp renombrar" ;;
+    arrastrar) export TITAN_AGENT_DEMO_KEYS="$DRAG_RECETAS" ;;
+    arrastrado) export TITAN_AGENT_DEMO_KEYS="$DRAG_RECETAS{up 120 190}" ;;
+    rueda-arbol) export TITAN_AGENT_DEMO_SIZE=1100x560 TITAN_AGENT_DEMO_KEYS="{pause 3000}{wheel 120 400 9}" ;;
+    rueda-chat) scene_env chat-claude; export TITAN_AGENT_DEMO_SIZE=1100x640 TITAN_AGENT_DEMO_KEYS="{pause 3000}{wheel 700 300 -12}" ;;
+    barra-chat) scene_env chat-claude; export TITAN_AGENT_DEMO_SIZE=1100x640 TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 1094 500}{drag 1094 400}{drag 1094 200}" ;;
+    ancho) export TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 340 400}{drag 400 400}{drag 520 400}" ;;
+    menu-sesion) scene_env chat-claude; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{right 120 380}{down}" ;;
+    menu-proyecto) export TITAN_AGENT_DEMO_KEYS="{pause 3000}{right 120 202}" ;;
+    archivar) scene_env chat-claude; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{right 120 380}{up}{up}{enter}" ;;
+    archivada) scene_env archivar; export TITAN_AGENT_DEMO_KEYS="$TITAN_AGENT_DEMO_KEYS{up}{enter}{pause 2500}" ;;
+    recuperada) scene_env resumen; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 1139 534}{up 1139 534}{pause 2500}" ;;
+    detalle-ancho) scene_env chat-claude; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 1140 400}{drag 1100 400}{drag 980 400}" ;;
+    detalle-cerrado) scene_env chat-claude; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 1251 67}{up 1251 67}" ;;
+    renombrar) scene_env chat-claude; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{f2}hosts de casa" ;;
+    campo-markdown) scene_env chat-claude; export TITAN_AGENT_DEMO_KEYS="{pause 3000}Cambia **solo esto** en \`hosts.rs\`:{shift-enter}- el orden de la lista, que ahora depende de cómo se guardó el fichero la última vez y por eso baila{shift-enter}{tab}los alias{shift-enter}{shift-tab}el máximo{shift-enter}{shift-enter}1. primero los tests{shift-enter}luego el código{shift-enter}{shift-enter}> sin tocar el servidor" ;;
+    campo-deshacer) scene_env chat-claude; export TITAN_AGENT_DEMO_KEYS="{pause 3000}uno dos tres{ctrl-z}{ctrl-z}{ctrl-shift-z}" ;;
+    terminal) export TITAN_AGENT_SELECT="sftp renombrar" TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 1382 67}{up 1382 67}" ;;
     filtro) export TITAN_AGENT_FILTER="sftp" ;;
     nueva) export TITAN_AGENT_NEW=1 TITAN_AGENT_DEMO_BRIEF="Añade la orden rename al explorador SFTP.\nSi el destino existe, error claro sin tocar nada." ;;
     nueva-teclas)
@@ -140,6 +192,7 @@ scene_env() {
     nueva-menu) scene_env nueva; export TITAN_AGENT_DEMO_MENU=model ;;
     nueva-error) scene_env nueva; export TITAN_AGENT_DEMO_ERROR="La carpeta no existe: ~/dev/titan-sh" ;;
     ajustes) export TITAN_AGENT_SETTINGS=1 ;;
+    ajustes-hook) export TITAN_AGENT_SETTINGS=1 TITAN_AGENT_DEMO_KEYS="{pause 2500}{down 600 567}{up 600 567}" ;;
     grafo | carriles | mesa) export TITAN_AGENT_SELECT="sftp renombrar" TITAN_AGENT_BODY=monitor TITAN_AGENT_MONITOR="$1" ;;
     resumen) export TITAN_AGENT_PROJECT=titan-ssh ;;
     resumen-sin-directora) export TITAN_AGENT_PROJECT=recetas ;;
@@ -155,8 +208,24 @@ scene_env() {
     chat-estrecho) scene_env chat-aprobacion; export TITAN_AGENT_DEMO_SIZE=1000x800 ;;
     chat-desplegado) scene_env hilo; export TITAN_AGENT_DEMO_EXPAND=1 ;;
     chat-claude) export TITAN_AGENT_SELECT="sincronizar hosts" ;;
-    # The hook is sent once the window has the chat open (ui).
-    chat-plan) scene_env chat-claude; DEMO_HOOK=plan ;;
+    codex) export TITAN_AGENT_SELECT="cantidades con fracciones" ;;
+    codex-desplegado) scene_env codex; export TITAN_AGENT_DEMO_EXPAND=1 TITAN_AGENT_DEMO_SIZE=1440x1700 ;;
+    codex-respuesta) scene_env codex; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 600 613}{up 600 613}{pause 300}En mililitros" ;;
+    chat-seleccion) scene_env chat-claude; export TITAN_AGENT_DEMO_KEYS="{pause 2500}{down 440 216}{drag 440 300}{drag 560 480}{drag 440 640}{up 440 640}" ;;
+    chat-imagenes) scene_env chat-claude; export TITAN_AGENT_DEMO_IMAGES="$DIR/imagenes/ventana.png:$DIR/imagenes/movil.png" TITAN_AGENT_DEMO_KEYS="{pause 2500}El aviso tapa el botón, ¿lo subes?" ;;
+    chat-imagenes-enviadas) scene_env chat-imagenes; TITAN_AGENT_DEMO_KEYS="$TITAN_AGENT_DEMO_KEYS{pause 300}{enter}" ;;
+    nueva-imagen) scene_env nueva; export TITAN_AGENT_DEMO_IMAGES="$DIR/imagenes/ventana.png" ;;
+    # The hook is sent before the window has the chat open (ui).
+    chat-plan) export TITAN_AGENT_SELECT="maqueta del editor"; DEMO_HOOK=plan ;;
+    chat-otra-enviada) scene_env chat-otra; TITAN_AGENT_DEMO_KEYS="$TITAN_AGENT_DEMO_KEYS{enter}" ;;
+    chat-otra) scene_env chat-pregunta; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 600 388}{up 600 388}{pause 300}Arriba, en horizontal, pero solo en pantallas anchas: en las estrechas prefiero que se pliegue detrás de un botón y que recuerde si estaba abierta" ;;
+    chat-pregunta) export TITAN_AGENT_SELECT="maqueta del editor"; DEMO_HOOK=pregunta ;;
+    chat-preguntas) export TITAN_AGENT_SELECT="maqueta del editor"; DEMO_HOOK=preguntas ;;
+    chat-preguntas-varias) scene_env chat-preguntas; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 600 342}{up 600 342}{pause 300}{down 600 400}{up 600 400}" ;;
+    chat-preguntas-revisar) scene_env chat-preguntas-varias; TITAN_AGENT_DEMO_KEYS="$TITAN_AGENT_DEMO_KEYS{pause 300}{down 704 278}{up 704 278}" ;;
+    # Its status says it waits, and no hook came: as a session that
+    # titan-agent did not launch.
+    chat-espera) export TITAN_AGENT_SELECT="maqueta del editor" ;;
     # The updater of the demo daemon is off (a build tree): the window shows
     # a fixed state of the notice instead.
     act-lista) export TITAN_AGENT_DEMO_UPDATE=ready ;;
@@ -215,6 +284,8 @@ ui() {
   [ -x "$BIN/titan-agent" ] || die "falta $BIN/titan-agent (cargo build -p titan-agent)"
   alive daemon || die "la demo no está en marcha (demo.sh up)"
   stop ui
+  # The size of the panes that a scene before left.
+  rm -f "$DIR/config/panes.json" "$DIR"/config/*/panes.json
   (
     display_env
     clean_env
@@ -229,10 +300,14 @@ ui() {
     nohup "$BIN/titan-agent" >"$DIR/ui.log" 2>&1 &
     echo $! >"$RUN/ui.pid"
     # A Claude Code hook as the session would send it (titan-agentd hook):
-    # it waits in the chat until it is answered or the chat closes.
+    # it waits until it is answered.
+    # The one of the scene before goes away first.
+    [ ! -f "$RUN/hook.pid" ] || kill "$(cat "$RUN/hook.pid")" 2>/dev/null || true
+    rm -f "$RUN/hook.pid"
     if [ -n "${DEMO_HOOK:-}" ]; then
-      (sleep 3; "$BIN/titan-agentd" hook --socket "$RUN/agentd.sock" \
-        <"$DIR/hook-$DEMO_HOOK.json" >>"$DIR/hook.log" 2>&1) &
+      "$BIN/titan-agentd" hook --socket "$RUN/agentd.sock" \
+        <"$DIR/hook-$DEMO_HOOK.json" >>"$DIR/hook.log" 2>&1 &
+      echo $! >"$RUN/hook.pid"
     fi
   )
 }

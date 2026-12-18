@@ -59,6 +59,7 @@ fn an_imported_project_without_sessions_shows_its_team() {
         .env("TITAN_AGENTD_CODEX", dir.join("codex"))
         .env("TITAN_AGENTD_POLL_MS", "200")
         .env("HOME", &dir)
+        .env_remove("XDG_CONFIG_HOME")
         .env("FAKE_DIR", &dir)
         .env("TITAN_AGENT_CONFIG_DIR", dir.join("config"))
         .stdin(Stdio::null())

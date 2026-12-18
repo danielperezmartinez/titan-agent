@@ -1,19 +1,46 @@
 //! Left column: «Nueva sesión», the filter, the tree of imported projects
 //! (with their `+`) and «otras carpetas» (docs/Decisiones/ADR-0014), and the
-//! legend. The rows come from `titan_agent_core::tree::project_tree`.
+//! sources that fail. The rows come from
+//! `titan_agent_core::tree::project_tree`; the imported projects keep the
+//! user's order, changed by dragging their headers (ADR-0017).
+
+use std::rc::Rc;
 
 use gpui::{
-    AnyElement, ClickEvent, Context, ElementId, FontWeight, KeyDownEvent, Role, SharedString,
-    Window, div, prelude::*, px,
+    AnyElement, ClickEvent, Context, Div, ElementId, FontWeight, KeyDownEvent, MouseButton,
+    MouseDownEvent, Role, SharedString, Window, div, prelude::*, px,
 };
+use titan_agent::conversation::crumb_name;
+use titan_agent::panes::{Edge, Pane};
+use titan_agent::reorder::{Slot, landing};
+use titan_agent_core::protocol::Request;
 use titan_agent_core::tree::{NavRow, TreeRow, build_rows, project_tree};
 
 use crate::theme::{self, color, hairline};
 
-use super::widgets::{agent_pill, caret, hover_enabled, marked, state_marker};
-use super::{MainView, Selection};
+use super::reorder::{self, Dragged};
+use super::scrollbar::scrollbar;
+use super::splitter::splitter;
+use super::widgets::{agent_pill, caret, hover_enabled, marked, state_mark};
+use super::{MainView, Pending, Selection};
+
+/// The imported projects, as a list that can be reordered.
+const PROJECTS: &str = "projects";
+
+/// The column; the conversation keeps 480 px at least.
+static COLUMN: Pane = Pane {
+    name: "projects",
+    default: 340.,
+    min: 240.,
+    max: 720.,
+    rest: 480.,
+};
 
 impl MainView {
+    pub(super) fn nav_width(&self) -> f32 {
+        self.panes.size(&COLUMN, self.viewport_w)
+    }
+
     pub(super) fn filter_key(
         &mut self,
         event: &KeyDownEvent,
@@ -137,7 +164,7 @@ impl MainView {
             );
 
         let rows: Vec<NavRow> = match &self.projects {
-            Some(projects) => project_tree(&self.sessions, projects, &self.teams, &self.filter),
+            Some(projects) => project_tree(&self.sessions, projects, &self.filter),
             // A daemon that does not know imported projects: every session
             // grouped by its project, as before.
             None => build_rows(&self.sessions, &self.filter)
@@ -164,7 +191,7 @@ impl MainView {
             .projects_error
             .clone()
             .map(|e| format!("no se puede leer la lista de proyectos: {e}"))
-            .or_else(|| self.projects_refused.clone());
+            .or_else(|| self.tree_refused.clone());
         let mut tree = div()
             .id("tree")
             .flex()
@@ -199,12 +226,59 @@ impl MainView {
                     }),
             );
         }
-        for row in rows {
-            tree = tree.child(self.tree_row(row, cx));
+        // Each imported project with its sessions is one item of the list.
+        let shown: Rc<Vec<String>> = Rc::new(
+            rows.iter()
+                .filter_map(|row| match row {
+                    NavRow::Project {
+                        root,
+                        imported: true,
+                        ..
+                    } if self.projects.is_some() => Some(root.clone()),
+                    _ => None,
+                })
+                .collect(),
+        );
+        let mut rows = rows.into_iter().peekable();
+        while let Some(row) = rows.next() {
+            let key = match &row {
+                NavRow::Project { root, .. } if shown.contains(root) => Some(root.clone()),
+                _ => None,
+            };
+            let first = self.tree_row(row, cx);
+            let Some(key) = key else {
+                tree = tree.child(first);
+                continue;
+            };
+            let mut block = div().flex().flex_col().flex_none().child(first);
+            while let Some(row) =
+                rows.next_if(|r| matches!(r, NavRow::Session { .. } | NavRow::Empty { .. }))
+            {
+                block = block.child(self.tree_row(row, cx));
+            }
+            tree = tree.child(reorder::item(
+                block,
+                PROJECTS,
+                &key,
+                &shown,
+                &self.reorder,
+                cx,
+            ));
         }
+        let tree = reorder::area(
+            tree,
+            PROJECTS,
+            &self.tree_scroll,
+            &self.reorder,
+            |this: &mut MainView, root, slot, _| this.drop_project(root, slot),
+            window,
+            cx,
+        );
 
+        let width = self.nav_width();
         div()
-            .w(px(340.))
+            .relative()
+            .w(px(width))
             .flex_none()
             .flex()
             .flex_col()
@@ -245,8 +319,18 @@ impl MainView {
                             }),
                     ),
             )
-            .child(tree)
-            .child(self.legend())
+            .child(
+                div()
+                    .relative()
+                    .flex()
+                    .flex_col()
+                    .flex_grow_1()
+                    .min_h(px(0.))
+                    .child(tree)
+                    .child(scrollbar("tree-scrollbar", &self.tree_scroll)),
+            )
+            .children(self.failing_sources())
+            .child(splitter(cx.weak_entity(), &COLUMN, Edge::Right, width))
     }
 
     /// `[+] importar` of the title: the folder picker, then `project_add`.
@@ -359,7 +443,13 @@ impl MainView {
                 let import_root = root.clone();
                 let remove_root = root.clone();
                 let open_root = root.clone();
+                let menu_root = root.clone();
                 let id = ElementId::Name(SharedString::from(format!("p:{root}")));
+                let dragged = (imported && self.projects.is_some()).then(|| Dragged {
+                    list: PROJECTS,
+                    key: root.clone(),
+                    label: format!("[#] {name}").into(),
+                });
                 let header = div()
                     .id(id)
                     .group(group.clone())
@@ -387,6 +477,12 @@ impl MainView {
                         this.select_project(open_root.clone());
                         cx.notify();
                     }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            this.project_menu(&menu_root, event.position, cx);
+                        }),
+                    )
                     .child("[#]")
                     .child(
                         div()
@@ -463,6 +559,10 @@ impl MainView {
                             )
                         }
                     });
+                let header = match dragged {
+                    Some(item) => reorder::handle(header, item, cx),
+                    None => header,
+                };
                 if !missing {
                     return header.into_any_element();
                 }
@@ -494,6 +594,12 @@ impl MainView {
                     12. + 8. * depth as f32
                 };
                 let id = ElementId::Name(SharedString::from(format!("s:{key}")));
+                let menu_key = key.clone();
+                let field = self.renames.field(&key);
+                let editing = field.is_some();
+                let sent = self.renames.sent(&key);
+                let name = sent.unwrap_or(crumb_name(&session.name, &session.project));
+                let dim = finished || sent.is_some() || self.archiving.contains(&key);
                 div()
                     .id(id)
                     .flex()
@@ -516,27 +622,32 @@ impl MainView {
                     .text_size(px(13.))
                     .cursor_pointer()
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.select_session(key.clone(), Some(window), cx);
+                        if this.renames.field(&key).is_none() {
+                            this.select_session(key.clone(), Some(window), cx);
+                        }
                     }))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &MouseDownEvent, _, cx| {
+                            this.session_menu(&menu_key, event.position, cx);
+                        }),
+                    )
                     .when(!branch.is_empty(), |d| {
                         d.child(div().text_color(color(theme::STONE)).child(branch))
                     })
-                    .child(
-                        div()
-                            .text_color(color(theme::state_color(session.state)))
-                            .child(state_marker(session.state, self.now_ms)),
-                    )
-                    .child(
-                        div()
+                    .child(state_mark(session.state, self.now_ms))
+                    .child(match field {
+                        Some(field) => div().flex_grow_1().min_w(px(0.)).child(field),
+                        None => div()
                             .flex_shrink(1.)
                             .min_w(px(0.))
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .text_color(color(if finished { theme::MUTE } else { theme::BODY }))
-                            .child(session.name.clone()),
-                    )
-                    .when(director, |d| {
+                            .text_color(color(if dim { theme::MUTE } else { theme::BODY }))
+                            .child(name.to_string()),
+                    })
+                    .when(director && !editing, |d| {
                         d.child(
                             div()
                                 .flex_none()
@@ -544,53 +655,49 @@ impl MainView {
                                 .child("[*]"),
                         )
                     })
-                    .child(div().flex_grow_1())
+                    .when(!editing, |d| d.child(div().flex_grow_1()))
                     .child(agent_pill(session.agent, session.model.as_deref(), agent))
                     .into_any_element()
             }
         }
     }
 
-    fn legend(&self) -> impl IntoElement + use<> {
-        let failing: Vec<String> = self
-            .sources
+    /// The CLIs whose sessions could not be read, at the foot of the column;
+    /// nothing when every source answers.
+    fn failing_sources(&self) -> Option<Div> {
+        let mut failing = self.sources.iter().filter(|s| !s.ok).peekable();
+        failing.peek()?;
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .p(px(12.))
+                .border_t_1()
+                .border_color(hairline())
+                .text_size(px(11.))
+                .text_color(color(theme::MUTE))
+                .children(failing.map(|s| {
+                    let detail = s.detail.as_deref().unwrap_or("sin datos");
+                    marked("[x]", theme::DANGER, format!("{}: {detail}", s.agent.tag()))
+                })),
+        )
+    }
+
+    /// A project dropped in its new place: the daemon keeps the order.
+    fn drop_project(&mut self, root: &str, slot: &Slot) {
+        let all: Vec<String> = self
+            .projects
             .iter()
-            .filter(|s| !s.ok)
-            .map(|s| {
-                format!(
-                    "{}: {}",
-                    s.agent.tag(),
-                    s.detail.clone().unwrap_or_else(|| "sin datos".into())
-                )
-            })
+            .flatten()
+            .map(|p| p.root.clone())
             .collect();
-        div()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .p(px(12.))
-            .border_t_1()
-            .border_color(hairline())
-            .text_size(px(11.))
-            .text_color(color(theme::MUTE))
-            .children(
-                failing
-                    .into_iter()
-                    .map(|text| marked("[x]", theme::DANGER, text)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_x(px(12.))
-                    .gap_y(px(4.))
-                    .child(marked("cl", theme::CLAUDE, "Claude Code"))
-                    .child(marked("cx", theme::CODEX, "Codex"))
-                    .child(marked("[>]", theme::SUCCESS, "trabajando"))
-                    .child(marked("[?]", theme::WARNING, "te necesita"))
-                    .child("[+] en espera")
-                    .child("[x] terminada")
-                    .child(marked("[*]", theme::SUCCESS, "equipo en vivo")),
-            )
+        if let Some(moved) = landing(&all, root, slot) {
+            let id = self.client.request(Request::ProjectMove {
+                root: moved.key,
+                before: moved.before,
+            });
+            self.pending.insert(id, Pending::Projects);
+        }
     }
 }

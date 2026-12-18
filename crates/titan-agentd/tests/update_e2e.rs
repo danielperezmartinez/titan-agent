@@ -189,6 +189,7 @@ impl Install {
             .env("TITAN_AGENT_UPDATE_FIRST_CHECK_S", "0")
             .env_remove("TITAN_AGENT_NO_UPDATE")
             .env("HOME", &self.dir)
+            .env_remove("XDG_CONFIG_HOME")
             .env("FAKE_DIR", &self.dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())

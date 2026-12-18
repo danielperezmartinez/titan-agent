@@ -6,7 +6,14 @@
 # invented answer to its transcript (responder.py). It never starts
 # Claude Code.
 case "$1" in
-  --bg) exec python3 -I "$(dirname -- "$0")/../lanzar.py" "$TITAN_DEMO_DIR/agents.json" "$PWD" "$@" ;;
+  # Archiving a session and bringing it back (archivar.py).
+  rm) exec python3 -I "$(dirname -- "$0")/../archivar.py" "$TITAN_DEMO_DIR/agents.json" rm "$2" ;;
+  --bg)
+    if [ "$2" = --resume ] && [ $# -eq 3 ]; then
+      exec python3 -I "$(dirname -- "$0")/../archivar.py" "$TITAN_DEMO_DIR/agents.json" resume "$3"
+    fi
+    exec python3 -I "$(dirname -- "$0")/../lanzar.py" "$TITAN_DEMO_DIR/agents.json" "$PWD" "$@"
+    ;;
   agents) cat "$TITAN_DEMO_DIR/agents.json" ;;
   # A message from the chat (ADR-0012 §3): the prompt and an invented
   # answer go to the session's transcript; it waits, like the attached

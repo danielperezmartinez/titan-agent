@@ -35,6 +35,7 @@ fn codex_tui_that_exits_at_once_is_a_failed_launch() {
         .env("TITAN_AGENTD_CLAUDE", dir.join("claude"))
         .env("TITAN_AGENTD_CODEX", dir.join("codex"))
         .env("HOME", &dir)
+        .env_remove("XDG_CONFIG_HOME")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -58,6 +59,7 @@ fn codex_tui_that_exits_at_once_is_a_failed_launch() {
         permission: "read-only".into(),
         brief: "hola".into(),
         settings: None,
+        images: Vec::new(),
     };
     for line in [
         json!({"id": 1, "method": "hello", "params": {"protocol": 1, "client": "test"}}),

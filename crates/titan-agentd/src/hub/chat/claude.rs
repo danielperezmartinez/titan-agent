@@ -1,30 +1,29 @@
 //! The worker of one open Claude Code chat (docs/Decisiones/ADR-0012 §3):
-//! follows the session's local transcript, sends what the user writes with
-//! `claude --resume <id> "<text>"` in a PTY of its own (only to background
-//! sessions, and never while Claude works), and holds the requests of the
-//! hooks (`titan-agentd hook`) until the user answers them in the chat.
-//! Without an answer the hook ends with no decision, and Claude Code shows
-//! its own dialog in the terminal.
+//! follows the session's local transcript, sends what the user writes at
+//! any moment of the session (ADR-0018, [`super::claude_send`]; only to
+//! background sessions), and shows what the session asks the user
+//! ([`super::super::hooks`], which keeps it with the chat closed too).
 
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom, Write};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-use portable_pty::{CommandBuilder, PtySize, native_pty_system};
 use serde_json::{Value, json};
 use titan_agent_core::chat::claude::ClaudeChat;
-use titan_agent_core::chat::claude::hooks::{claude_menu, hook_output, hook_request, skill_front};
+use titan_agent_core::chat::claude::hooks::{claude_menu, skill_front};
 use titan_agent_core::chat::codex::answer_note;
 use titan_agent_core::chat::{
-    ChatAnswer, ChatItem, ChatItemKind, ChatRequest, ChatState, ChatStatus, clip_text,
+    ChatAnswer, ChatItem, ChatItemKind, ChatState, ChatStatus, clip_text,
 };
+use titan_agent_core::images::with_images;
 use titan_agent_core::protocol::{ChatSendResult, ChatSnapshot, Event, SendOutcome};
 use titan_agent_core::session::{SessionKind, SessionState};
 
 use super::super::Hub;
+use super::claude_send::{self, Attached};
 use super::{Command, Failure, files_result, menu_result};
 
 /// Bytes of the transcript read when the chat opens (its end).
@@ -34,48 +33,60 @@ const FOLLOW: Duration = Duration::from_millis(250);
 /// How long `claude --resume` may take until the message is in the
 /// transcript.
 const SEND_LIMIT: Duration = Duration::from_secs(30);
+/// How long a turn may take to stop after Esc.
+const STOP_LIMIT: Duration = Duration::from_secs(8);
+/// How often a transcript that is not where it was is looked for.
+const LOCATE: Duration = Duration::from_secs(2);
 /// After a send, the chat counts as working this long even before the
 /// session list says so.
 const SENT_GRACE: Duration = Duration::from_secs(10);
 /// Files given for `@`, at most.
 const FILES_LIMIT: usize = 20;
 
-/// A hook waiting for the user.
-struct Waiting {
-    request: ChatRequest,
-    input: Value,
-    client: u64,
-    reply: Sender<Option<Value>>,
+/// The session a chat is of.
+pub(in crate::hub) struct Target {
+    /// The full session id (`claude --resume` needs it).
+    pub id: String,
+    /// The one `claude attach` takes.
+    pub short_id: String,
+    /// Its folder; it changes when the session enters a worktree.
+    pub cwd: String,
+}
+
+/// What can be done with the session now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reach {
+    /// Its process runs: a message goes in at once.
+    Live,
+    /// A background session without a process: a message wakes it.
+    Asleep,
+    /// It belongs to another terminal, or is gone.
+    Closed,
 }
 
 struct Worker {
     hub: Arc<Hub>,
     session: String,
-    /// The full session id (`claude --resume` needs it).
-    id: String,
-    cwd: String,
+    target: Target,
     transcript: PathBuf,
+    located: Instant,
+    reach: Reach,
     /// Bytes of the transcript read so far, and an unfinished last line.
     offset: u64,
     partial: String,
     found: bool,
     chat: ClaudeChat,
     state: ChatState,
-    waiting: Vec<Waiting>,
-    next_request: u64,
     sent: Option<Instant>,
 }
 
 /// Opens the chat (answering `ready` with its snapshot) and serves it
 /// until it is closed.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn run(
     hub: Arc<Hub>,
     session: String,
     generation: u64,
-    id: String,
-    cwd: String,
-    transcript: PathBuf,
+    target: Target,
     commands: Receiver<Command>,
     ready: Sender<Result<Value, Failure>>,
 ) {
@@ -86,15 +97,14 @@ pub(super) fn run(
         },
         hub: Arc::clone(&hub),
         session: session.clone(),
-        id,
-        cwd,
-        transcript,
+        transcript: locate(hub.config.home.as_deref(), &target),
+        located: Instant::now(),
+        reach: Reach::Closed,
+        target,
         offset: 0,
         partial: String::new(),
         found: false,
         chat: ClaudeChat::new(),
-        waiting: Vec::new(),
-        next_request: 1,
         sent: None,
     };
     worker.open();
@@ -112,8 +122,6 @@ pub(super) fn run(
             worker.follow();
         }
     }
-    // The hooks still waiting end without a decision.
-    worker.waiting.clear();
     hub.chat_worker_gone(&session, generation, None);
 }
 
@@ -137,8 +145,17 @@ impl Worker {
 
     /// The complete lines added to the transcript since the last read.
     fn read_new(&mut self) -> Vec<String> {
-        let Ok(mut file) = File::open(&self.transcript) else {
-            self.found = false;
+        let mut opened = File::open(&self.transcript);
+        if opened.is_err() && self.located.elapsed() >= LOCATE {
+            // The session entered or left a worktree: Claude Code moves the
+            // transcript, with what was already read, to the new folder.
+            self.located = Instant::now();
+            self.transcript = locate(self.hub.config.home.as_deref(), &self.target);
+            opened = File::open(&self.transcript);
+        }
+        let Ok(mut file) = opened else {
+            // Only said when it is not found again.
+            self.found = self.found && self.located.elapsed() < LOCATE;
             return Vec::new();
         };
         self.found = true;
@@ -195,7 +212,23 @@ impl Worker {
             .sessions
             .iter()
             .find(|s| s.key == self.session)
-            .map(|s| (s.kind, s.state));
+            .map(|s| (s.kind, s.state, s.dialog, s.pid.is_some(), s.cwd.clone()));
+        if let Some((.., cwd)) = &known
+            && *cwd != self.target.cwd
+        {
+            self.target.cwd = cwd.clone();
+        }
+        self.reach = match &known {
+            Some((SessionKind::Background, SessionState::Working, ..)) => Reach::Live,
+            Some((SessionKind::Background, _, _, pid, _)) if *pid => Reach::Live,
+            Some((SessionKind::Background, ..)) => Reach::Asleep,
+            Some(_) => Reach::Closed,
+            // A background session that was stopped leaves the list, but
+            // it can still be woken.
+            None if self.reach != Reach::Closed => Reach::Asleep,
+            None => Reach::Closed,
+        };
+        let requests = self.hub.hook_requests(&self.session);
         let sending = self.sent.is_some_and(|at| at.elapsed() < SENT_GRACE);
         let (status, detail) = if !self.found {
             (
@@ -207,35 +240,39 @@ impl Worker {
                 ChatStatus::Unreadable,
                 Some("no se reconoce la transcripción de esta versión de Claude Code".into()),
             )
-        } else if !self.waiting.is_empty() {
+        } else if !requests.is_empty() {
             (ChatStatus::Waiting, None)
         } else {
-            match known {
-                None => (
+            // `done` and `blocked` are how the last turn ended, not the end
+            // of the session: it takes messages all the same.
+            match (self.reach, known) {
+                (Reach::Closed, None) => (
                     ChatStatus::ReadOnly,
                     Some("la sesión no está en marcha".into()),
                 ),
-                Some((kind, _)) if kind != SessionKind::Background => (
+                (Reach::Closed, Some(_)) => (
                     ChatStatus::ReadOnly,
                     Some("sesión interactiva en otro terminal".into()),
                 ),
-                Some((_, SessionState::Finished { .. })) => {
-                    (ChatStatus::ReadOnly, Some("la sesión ha terminado".into()))
-                }
-                Some((_, SessionState::NeedsYou)) => {
+                (Reach::Live, Some((_, _, true, ..))) => {
                     (ChatStatus::Waiting, Some("responde en el terminal".into()))
                 }
-                Some((_, SessionState::Working)) => (ChatStatus::Working, None),
-                Some(_) if sending && self.chat.turn_open() => (ChatStatus::Working, None),
-                Some(_) => (ChatStatus::Idle, None),
+                (Reach::Live, Some((_, SessionState::Working, ..))) => (ChatStatus::Working, None),
+                _ if sending && self.chat.turn_open() => (ChatStatus::Working, None),
+                (Reach::Asleep, _) => (
+                    ChatStatus::Idle,
+                    Some("en pausa: un mensaje la despierta".into()),
+                ),
+                _ => (ChatStatus::Idle, None),
             }
         };
         let state = ChatState {
             session: self.session.clone(),
             status,
-            queue: Vec::new(),
-            requests: self.waiting.iter().map(|w| w.request.clone()).collect(),
+            queue: self.chat.queue(),
+            requests,
             detail,
+            since: None,
         };
         if state != self.state {
             self.state = state.clone();
@@ -259,16 +296,16 @@ impl Worker {
             Command::Snapshot(reply) => {
                 let _ = reply.send(Ok(self.snapshot()));
             }
-            Command::Send(text, reply) => {
-                let _ = reply.send(self.send(&text));
+            Command::Send(text, images, reply) => {
+                let _ = reply.send(self.send(&text, &images));
             }
             Command::Unqueue(_, reply) => {
-                let _ = reply.send(unsupported("Claude Code no tiene cola"));
+                let _ = reply.send(unsupported(
+                    "Claude Code no deja quitar un mensaje que ya tiene",
+                ));
             }
             Command::Interrupt(reply) => {
-                let _ = reply.send(unsupported(
-                    "Claude Code se detiene en el terminal ([t] y Esc)",
-                ));
+                let _ = reply.send(self.interrupt());
             }
             Command::Answer(request, answer, reply) => {
                 let _ = reply.send(self.answer(&request, &answer));
@@ -280,62 +317,14 @@ impl Worker {
                 let _ = reply.send(unsupported("los comandos de Claude Code van al terminal"));
             }
             Command::Files(query, reply) => {
-                let _ = reply.send(Ok(files_result(files(&self.cwd, &query))));
-            }
-            Command::Hook(input, client, reply) => self.hook(input, client, reply),
-            Command::HookGone(client) => {
-                let before = self.waiting.len();
-                self.waiting.retain(|w| w.client != client);
-                if self.waiting.len() != before {
-                    self.restate();
-                }
+                let _ = reply.send(Ok(files_result(files(&self.target.cwd, &query))));
             }
             Command::Close => {}
         }
     }
 
-    fn hook(&mut self, input: Value, client: u64, reply: Sender<Option<Value>>) {
-        let Some((_, kind)) = hook_request(&input) else {
-            let _ = reply.send(None);
-            return;
-        };
-        let request = ChatRequest {
-            id: format!("hook-{}", self.next_request),
-            turn: String::new(),
-            kind,
-        };
-        self.next_request += 1;
-        self.hub.chat_broadcast(
-            &self.session,
-            Event::ChatRequest {
-                session: self.session.clone(),
-                request: request.clone(),
-            },
-        );
-        self.waiting.push(Waiting {
-            request,
-            input,
-            client,
-            reply,
-        });
-        self.restate();
-    }
-
     fn answer(&mut self, request: &str, answer: &ChatAnswer) -> Result<Value, Failure> {
-        let index = self
-            .waiting
-            .iter()
-            .position(|w| w.request.id == request)
-            .ok_or_else(|| {
-                (
-                    "request_gone",
-                    format!("la petición {request} ya no espera"),
-                )
-            })?;
-        let output =
-            hook_output(&self.waiting[index].input, answer).map_err(|e| ("bad_request", e))?;
-        let waiting = self.waiting.remove(index);
-        let _ = waiting.reply.send(output);
+        self.hub.answer_hook(&self.session, request, answer)?;
         let note = ChatItem {
             id: format!("note-{request}"),
             turn: String::new(),
@@ -349,10 +338,13 @@ impl Worker {
         Ok(json!({}))
     }
 
-    /// `claude --resume <id> "<text>"` in a PTY, only with the session
-    /// free; the PTY is left as soon as the message is in the transcript
-    /// (the session goes on in the background).
-    fn send(&mut self, text: &str) -> Result<Value, Failure> {
+    /// Hands `text` to Claude Code as the user's message, whatever the
+    /// session is doing: free, it starts a turn; working, Claude takes it
+    /// with the next tool result, as when it is typed in the terminal;
+    /// without a process, it wakes the session. Only an open dialog or
+    /// another terminal's session refuses it. The images go in mentions of
+    /// their files (ADR-0022).
+    fn send(&mut self, text: &str, images: &[String]) -> Result<Value, Failure> {
         self.follow();
         let trimmed = text.trim_start();
         if trimmed.starts_with('/') || trimmed.starts_with('!') {
@@ -361,11 +353,10 @@ impl Worker {
                 "los comandos / y ! se escriben en el terminal ([t])".into(),
             ));
         }
-        match self.state.status {
-            ChatStatus::Idle => {}
-            ChatStatus::Working => {
-                return Err(("busy", "Claude está trabajando: espera a que acabe".into()));
-            }
+        let text = &with_images(text, images);
+        let working = match self.state.status {
+            ChatStatus::Idle => false,
+            ChatStatus::Working => true,
             ChatStatus::Waiting => {
                 return Err(("busy", "Claude espera una respuesta".into()));
             }
@@ -373,61 +364,91 @@ impl Worker {
                 let why = self.state.detail.clone().unwrap_or_default();
                 return Err(("read_only", format!("no se puede escribir: {why}")));
             }
-        }
-        // The same text may already be in the history: wait for one more.
-        let before = self.chat.prompts(text);
-        let program = self.hub.config.claude.clone();
-        let args = ["--resume".to_string(), self.id.clone(), text.to_string()];
-        let (mut child, master, mut writer) = spawn_pty(&program, &args, Path::new(&self.cwd))
-            .map_err(|error| ("send_failed", error))?;
-        let start = Instant::now();
-        let mut arrived = false;
-        while start.elapsed() < SEND_LIMIT {
-            std::thread::sleep(Duration::from_millis(150));
-            for line in self.read_new() {
-                for item in self.chat.feed(&line) {
-                    self.publish_item(item);
+        };
+        if self.reach == Reach::Asleep {
+            claude_send::wake(&self.hub.config.claude, &self.target, text)?;
+        } else {
+            // The same text may already be in the history: wait for one more.
+            let before = self.chat.prompts(text);
+            let args = ["--resume".to_string(), self.target.id.clone(), text.clone()];
+            let mut attached = Attached::start(&self.hub.config.claude, &args, &self.target.cwd)?;
+            let start = Instant::now();
+            let mut arrived = false;
+            while start.elapsed() < SEND_LIMIT {
+                std::thread::sleep(Duration::from_millis(150));
+                // Looked at before reading: what it wrote last is read too.
+                let ended = attached.ended();
+                self.follow();
+                if self.chat.prompts(text) > before {
+                    arrived = true;
+                    break;
+                }
+                if ended {
+                    break;
                 }
             }
-            if self.chat.prompts(text) > before {
-                arrived = true;
-                break;
+            attached.leave();
+            if !arrived {
+                return Err((
+                    "send_failed",
+                    "Claude Code no recibió el mensaje: mira el terminal".into(),
+                ));
             }
-            if let Ok(Some(_)) = child.try_wait() {
-                break;
-            }
-        }
-        // Leave it as the spike did (Ctrl+Z detaches and exits with 0); the
-        // session goes on in the background.
-        let _ = writer.write_all(b"\x1a").and_then(|_| writer.flush());
-        let detached = Instant::now();
-        while detached.elapsed() < Duration::from_secs(3) {
-            if let Ok(Some(_)) = child.try_wait() {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        let _ = child.kill();
-        let _ = child.wait();
-        drop(master);
-        if !arrived {
-            return Err((
-                "send_failed",
-                "Claude Code no recibió el mensaje: mira el terminal".into(),
-            ));
         }
         self.sent = Some(Instant::now());
         self.restate();
         serde_json::to_value(ChatSendResult {
-            outcome: SendOutcome::Started,
+            outcome: if working {
+                SendOutcome::Queued
+            } else {
+                SendOutcome::Started
+            },
             id: String::new(),
         })
         .map_err(|e| ("send_failed", e.to_string()))
     }
 
+    /// Stops the turn with the key Claude Code has for it: Esc, once, in a
+    /// `claude attach` of its own. Only while it works: in a dialog, Esc
+    /// would answer it.
+    fn interrupt(&mut self) -> Result<Value, Failure> {
+        self.follow();
+        if self.state.status != ChatStatus::Working || self.reach != Reach::Live {
+            return Err(("busy", "no hay ningún turno en marcha".into()));
+        }
+        let args = ["attach".to_string(), self.target.short_id.clone()];
+        let mut attached = Attached::start(&self.hub.config.claude, &args, &self.target.cwd)?;
+        // The keys count once the terminal is drawn.
+        let start = Instant::now();
+        while start.elapsed() < claude_send::DRAWN && !attached.ended() {
+            std::thread::sleep(Duration::from_millis(100));
+            self.follow();
+        }
+        let mut stopped = !self.chat.turn_open();
+        if !stopped && self.state.status == ChatStatus::Working {
+            attached.key(b"\x1b");
+            let start = Instant::now();
+            while start.elapsed() < STOP_LIMIT && !stopped && !attached.ended() {
+                std::thread::sleep(Duration::from_millis(100));
+                self.follow();
+                stopped = !self.chat.turn_open() || self.state.status == ChatStatus::Idle;
+            }
+        }
+        attached.leave();
+        if !stopped {
+            return Err((
+                "stop_failed",
+                "el turno sigue en marcha: deténlo en el terminal ([t] y Esc)".into(),
+            ));
+        }
+        self.sent = None;
+        self.restate();
+        Ok(json!({}))
+    }
+
     /// The skills of the session's folder and of the user.
     fn skills(&self) -> Vec<(String, String)> {
-        let mut dirs = vec![Path::new(&self.cwd).join(".claude").join("skills")];
+        let mut dirs = vec![Path::new(&self.target.cwd).join(".claude").join("skills")];
         if let Some(home) = &self.hub.config.home {
             dirs.push(home.join(".claude").join("skills"));
         }
@@ -448,41 +469,14 @@ impl Worker {
     }
 }
 
-type Child = Box<dyn portable_pty::Child + Send + Sync>;
-type Master = Box<dyn portable_pty::MasterPty + Send>;
-type Writer = Box<dyn std::io::Write + Send>;
-
-fn spawn_pty(
-    program: &str,
-    args: &[String],
-    cwd: &Path,
-) -> Result<(Child, Master, Writer), String> {
-    let pair = native_pty_system()
-        .openpty(PtySize {
-            rows: 40,
-            cols: 120,
-            pixel_width: 0,
-            pixel_height: 0,
-        })
-        .map_err(|e| e.to_string())?;
-    let mut command = CommandBuilder::new(program);
-    command.args(args);
-    command.cwd(cwd);
-    command.env("TERM", "xterm-256color");
-    let child = pair
-        .slave
-        .spawn_command(command)
-        .map_err(|e| e.to_string())?;
-    drop(pair.slave);
-    // Its output is read and dropped, so it never blocks on a full PTY.
-    if let Ok(mut reader) = pair.master.try_clone_reader() {
-        std::thread::spawn(move || {
-            let mut buffer = [0u8; 4096];
-            while matches!(reader.read(&mut buffer), Ok(n) if n > 0) {}
-        });
-    }
-    let writer = pair.master.take_writer().map_err(|e| e.to_string())?;
-    Ok((child, pair.master, writer))
+/// The transcript of the session: in the folder Claude Code gives its
+/// project or, when it moved, in the one that has it.
+fn locate(home: Option<&Path>, target: &Target) -> PathBuf {
+    let projects = home
+        .unwrap_or(Path::new(""))
+        .join(".claude")
+        .join("projects");
+    crate::claude::transcript(&projects, &target.cwd, &target.id)
 }
 
 /// Files of `cwd` that git knows (tracked or not ignored) whose path holds

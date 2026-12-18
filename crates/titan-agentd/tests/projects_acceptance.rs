@@ -47,6 +47,7 @@ impl Fixture {
                 .env("TITAN_AGENTD_POLL_MS", "200")
                 .env("TITAN_AGENT_CONFIG_DIR", self.dir.join("config"))
                 .env("HOME", &self.dir)
+                .env_remove("XDG_CONFIG_HOME")
                 .env("FAKE_DIR", &self.dir)
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
@@ -247,6 +248,42 @@ fn first_import_is_shared_mutable_persistent_and_marks_missing_folders() {
 }
 
 #[test]
+fn the_order_of_the_user_is_shared_and_survives_a_restart() {
+    let mut fixture = Fixture::prepare("order");
+    fixture.start();
+    let seed = fixture.dir.join("seed").to_str().unwrap().to_owned();
+    let added = fixture.dir.join("added").to_str().unwrap().to_owned();
+    std::fs::create_dir_all(&added).unwrap();
+    let mut first = fixture.connect();
+    first.projects(|p| p.len() == 1);
+    let mut second = fixture.connect();
+    first.call(3, "project_add", json!({"path":added}));
+    second.projects(|p| p.len() == 2 && p[0]["root"] == seed);
+    assert_eq!(
+        first.call(4, "project_move", json!({"root":added,"before":seed}))["result"],
+        json!({})
+    );
+    second.projects(|p| p.len() == 2 && p[0]["root"] == added && p[1]["root"] == seed);
+    for params in [
+        json!({"root":"/fixture/other"}),
+        json!({"root":seed,"before":"/fixture/other"}),
+    ] {
+        assert_error(first.call(5, "project_move", params), "unknown_project");
+    }
+    fixture.stop();
+    drop(first);
+    drop(second);
+    fixture.start();
+    let mut restarted = fixture.connect();
+    restarted.projects(|p| p.len() == 2 && p[0]["root"] == added);
+    assert_eq!(
+        restarted.call(3, "project_move", json!({"root":added}))["result"],
+        json!({})
+    );
+    restarted.projects(|p| p.len() == 2 && p[0]["root"] == seed);
+}
+
+#[test]
 fn unknown_file_version_is_reported_and_never_overwritten() {
     let mut fixture = Fixture::prepare("unreadable");
     std::fs::create_dir_all(fixture.dir.join("config")).unwrap();
@@ -279,6 +316,10 @@ fn unknown_file_version_is_reported_and_never_overwritten() {
     );
     assert_error(
         client.call(4, "project_remove", json!({"root":"/fixture/retained"})),
+        "config_error",
+    );
+    assert_error(
+        client.call(5, "project_move", json!({"root":"/fixture/retained"})),
         "config_error",
     );
     assert_eq!(std::fs::read_to_string(fixture.file()).unwrap(), original);

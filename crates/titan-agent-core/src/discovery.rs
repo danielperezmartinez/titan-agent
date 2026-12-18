@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 
 use serde_json::Value;
 
+use crate::launch::name_start;
 use crate::project::{project_name, project_root, team_worktree};
 use crate::session::{AgentCli, Session, SessionKind, SessionState, short_model};
 
@@ -18,7 +19,10 @@ use crate::session::{AgentCli, Session, SessionKind, SessionState, short_model};
 /// `state = blocked` → te necesita; `state = done | stopped` → terminada;
 /// `state = failed | error` → terminada con error; otherwise `status = busy`
 /// → trabajando and `status = idle` → en espera; a lone `state = working`
-/// counts as trabajando.
+/// counts as trabajando. `state` is only Claude Code's summary of the last
+/// turn (checked with 2.1.348: a live, idle session is `done` or `blocked`
+/// after every turn), so a turn that runs (`busy`) is never terminada, and
+/// only `status = waiting` is an open dialog ([`Session::dialog`]).
 pub fn parse_claude_agents(json: &str) -> Result<Vec<Session>, String> {
     let value: Value = serde_json::from_str(json).map_err(|error| error.to_string())?;
     let entries = value
@@ -39,8 +43,11 @@ fn claude_session(entry: &Value) -> Option<Session> {
         _ => SessionKind::Other,
     };
     let state = claude_state(text("status").as_deref(), text("state").as_deref());
+    // Until Claude Code writes the session's title, its name is the whole
+    // first message (checked with 2.1.348).
     let name = text("name")
-        .filter(|name| !name.trim().is_empty())
+        .map(|name| name_start(&name))
+        .filter(|name| !name.is_empty())
         .unwrap_or_else(|| format!("claude {}", cli_id.chars().take(8).collect::<String>()));
     let pid = entry
         .get("pid")
@@ -66,16 +73,67 @@ fn claude_session(entry: &Value) -> Option<Session> {
         started_at_ms: entry.get("startedAt").and_then(Value::as_i64),
         state_since_ms: None,
         pid,
+        dialog: text("status").as_deref() == Some("waiting"),
         attach: background.then(|| vec!["claude".into(), "attach".into(), cli_id.clone()]),
         stoppable: background && state.is_live(),
         launched_here: false,
+        facts: Default::default(),
     })
+}
+
+/// Who launched each live background session of Claude Code (ADR-0024):
+/// session id → id of the session that launched it, from the roster of
+/// Claude Code's own daemon (`~/.claude/daemon/roster.json`, not
+/// documented). Only these two fields are read: the rest of the file (its
+/// sockets' keys among them) is skipped while parsing and never kept. A
+/// format it does not know gives no links, never an error.
+pub fn claude_parents(roster: &str) -> HashMap<String, String> {
+    #[derive(serde::Deserialize)]
+    struct Roster {
+        #[serde(default)]
+        workers: HashMap<String, Worker>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Worker {
+        #[serde(rename = "sessionId")]
+        session: Option<String>,
+        dispatch: Option<Dispatch>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Dispatch {
+        env: Option<Env>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Env {
+        #[serde(rename = "CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS")]
+        launched_by: Option<String>,
+    }
+    let Ok(roster) = serde_json::from_str::<Roster>(roster) else {
+        return HashMap::new();
+    };
+    roster
+        .workers
+        .into_values()
+        .filter_map(|worker| {
+            let session = worker.session?;
+            let ids = worker.dispatch?.env?.launched_by?;
+            // A comma-separated list (`,` when nobody launched it). Only
+            // one id has been seen; with several, the last is taken.
+            let parent = ids
+                .split(',')
+                .map(str::trim)
+                .rfind(|id| !id.is_empty() && *id != session)?;
+            Some((session, parent.to_string()))
+        })
+        .collect()
 }
 
 /// Maps Claude Code's `status` and `state` to a [`SessionState`].
 pub fn claude_state(status: Option<&str>, state: Option<&str>) -> SessionState {
     match state {
         Some("blocked") => return SessionState::NeedsYou,
+        _ if status == Some("waiting") => return SessionState::NeedsYou,
+        _ if status == Some("busy") => return SessionState::Working,
         Some("done") | Some("stopped") | Some("completed") => {
             return SessionState::Finished { failed: false };
         }
@@ -193,8 +251,10 @@ pub fn codex_session(thread: &Value, loaded: bool) -> Option<Session> {
             "unix://".into(),
             id,
         ]),
+        dialog: false,
         stoppable: state == SessionState::Working || state == SessionState::NeedsYou,
         launched_here: false,
+        facts: Default::default(),
     })
 }
 
@@ -267,8 +327,8 @@ fn first_words(text: &str, count: usize) -> String {
 ///    the live Claude Code session whose working folder is `<folder>`: that is
 ///    where the team tool (`titan-team`) creates its task worktrees.
 ///
-/// Claude Code does not report who launched a session, so Claude sessions are
-/// never nested.
+/// 3. A Claude Code session hangs from the one that launched it, when its
+///    daemon says so ([`claude_parents`], set by the daemon before this).
 pub fn link_sessions(mut sessions: Vec<Session>) -> Vec<Session> {
     let mut seen = HashSet::new();
     sessions.retain(|session| seen.insert(session.key.clone()));
@@ -306,8 +366,15 @@ pub fn link_sessions(mut sessions: Vec<Session>) -> Vec<Session> {
     let parents: HashSet<String> = sessions.iter().filter_map(|s| s.parent.clone()).collect();
     for session in &mut sessions {
         if session.role.is_none() {
+            let by_claude = session.agent == AgentCli::ClaudeCode
+                && session
+                    .parent
+                    .as_deref()
+                    .is_some_and(|p| p.starts_with("cl:"));
             session.role = Some(if parents.contains(&session.key) {
                 "director".to_string()
+            } else if by_claude {
+                "lanzada por otra sesión".to_string()
             } else if session.parent.is_some() {
                 "subagente".to_string()
             } else {

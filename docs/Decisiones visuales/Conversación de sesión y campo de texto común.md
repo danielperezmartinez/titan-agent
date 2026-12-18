@@ -1,13 +1,13 @@
 ---
 Nombre: Conversación de sesión y campo de texto común
-Estado: Aceptada
+Estado: Reemplazada
 Ámbito: Layout
 Resumen: '«Nueva sesión» y el chat son la misma vista «conversación» en la zona central, con dos estados: borrador (ajustes, comando exacto y campo de texto) y sesión (barra de sesión, conversación, estado del turno, cola, peticiones al usuario y el mismo campo). El campo es un componente único que se comporta como el de Claude Code Desktop: Enter envía, Shift+Enter hace salto de línea, admite tabulaciones y listas «- », y abre un menú contextual con `/` y `@`. Sin burbujas: bloques planos con hairlines y prefijos por autor. El terminal se abre con `[t]`.'
 Decisión: Una vista «conversación» con estado borrador y estado sesión, y un único componente de campo de texto al estilo de Claude Code Desktop, con menú `/` y `@`, para «Nueva sesión» y el chat.
 Reemplaza: []
-Reemplazada por: []
+Reemplazada por: ["[[Proyectos en orden manual y borrador sin comando]]"]
 Fecha de creación: 2026-11-17T23:25:00+01:00
-Última modificación: 2026-11-17T23:55:00+01:00
+Última modificación: 2026-12-16T16:24:47+01:00
 ---
 
 # Conversación de sesión y campo de texto común

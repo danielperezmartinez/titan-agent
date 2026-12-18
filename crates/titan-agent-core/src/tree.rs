@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use crate::protocol::{ProjectInfo, TeamTask};
+use crate::protocol::ProjectInfo;
 use crate::session::Session;
 
 /// One row of the tree.
@@ -119,15 +119,11 @@ fn same_root(a: &str, b: &str) -> bool {
 }
 
 /// The tree of the left column with imported projects: every imported
-/// project (with its sessions, or [`NavRow::Empty`]) by last activity, then
+/// project (with its sessions, or [`NavRow::Empty`]) in the order of
+/// `projects`, which is the user's and never depends on activity, then
 /// [`NavRow::Others`] and the projects of the other sessions, by name. The
 /// filter works the same in both groups (see [`build_rows`]).
-pub fn project_tree(
-    sessions: &[Session],
-    projects: &[ProjectInfo],
-    teams: &[TeamTask],
-    filter: &str,
-) -> Vec<NavRow> {
+pub fn project_tree(sessions: &[Session], projects: &[ProjectInfo], filter: &str) -> Vec<NavRow> {
     let needle = filter.trim().to_lowercase();
     let by_key: HashMap<&str, &Session> = sessions.iter().map(|s| (s.key.as_str(), s)).collect();
     let mut children: HashMap<&str, Vec<&Session>> = HashMap::new();
@@ -195,29 +191,8 @@ pub fn project_tree(
         rows
     };
 
-    // Last activity: its sessions and the last event of its team tasks.
-    let activity = |root: &str| -> Option<i64> {
-        let sessions = sessions
-            .iter()
-            .filter(|s| same_root(&s.project_root, root))
-            .flat_map(|s| [s.started_at_ms, s.state_since_ms])
-            .flatten();
-        let events = teams
-            .iter()
-            .filter(|t| same_root(&t.project_root, root))
-            .filter_map(|t| t.events.last()?.get("ts_ms")?.as_i64());
-        sessions.chain(events).max()
-    };
-    let mut imported: Vec<(&ProjectInfo, Option<i64>)> =
-        projects.iter().map(|p| (p, activity(&p.root))).collect();
-    imported.sort_by(|(a, at), (b, bt)| match (at, bt) {
-        (Some(x), Some(y)) => y.cmp(x),
-        (Some(_), None) => std::cmp::Ordering::Less,
-        (None, Some(_)) => std::cmp::Ordering::Greater,
-        (None, None) => (a.name.to_lowercase(), &a.root).cmp(&(b.name.to_lowercase(), &b.root)),
-    });
     let mut rows = Vec::new();
-    for (project, _) in &imported {
+    for project in projects {
         rows.extend(group(&project.root, &project.name, true, project.missing));
     }
 

@@ -13,6 +13,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use portable_pty::{ChildKiller, MasterPty};
 use titan_agent_core::discovery::link_sessions;
+use titan_agent_core::facts::ContextUse;
 use titan_agent_core::launch::LaunchSpec;
 use titan_agent_core::protocol::{
     ClientMessage, Event, HelloResult, LaunchRef, PROTOCOL_VERSION, ProjectAddResult, Request,
@@ -27,8 +28,13 @@ use titan_agent_core::session::{AgentCli, Session, SessionState};
 use crate::claude::run_with_timeout;
 use crate::codex::{CodexClient, socket_path as codex_socket_path};
 
+mod archive;
+pub(crate) use archive::KEPT_CHECK;
 mod chat;
+mod hooks;
+mod images;
 mod launch;
+mod rename;
 pub(crate) mod requests;
 mod terminals;
 mod threads;
@@ -107,9 +113,17 @@ struct State {
     reported: [bool; 2],
     /// Open chats, by session key (ADR-0012).
     chats: HashMap<String, chat::ChatEntry>,
+    /// What Claude Code asks the user, oldest first (ADR-0020).
+    hooks: Vec<hooks::Waiting>,
+    next_hook: u64,
+    /// Sessions archived from here (ADR-0021).
+    archive: archive::ArchiveStore,
+    /// Context of the Codex threads whose chat was opened: Codex says it
+    /// only to who resumes the thread.
+    contexts: HashMap<String, ContextUse>,
 }
 
-/// A session launched by this daemon (ADR-0002).
+/// A session launched by this daemon (ADR-0016).
 struct Launched {
     /// Provisional key, `launch:<n>`.
     key: String,
@@ -141,6 +155,7 @@ impl Hub {
 
     pub fn with_updater(config: Config, updater: crate::update::Updater) -> Arc<Hub> {
         let projects = ProjectStore::load(config.config_dir.as_deref());
+        let archive = archive::ArchiveStore::load(config.config_dir.as_deref());
         Arc::new(Hub {
             config,
             updater,
@@ -176,6 +191,10 @@ impl Hub {
                 projects,
                 reported: [false; 2],
                 chats: HashMap::new(),
+                hooks: Vec::new(),
+                next_hook: 0,
+                archive,
+                contexts: HashMap::new(),
             }),
         })
     }
@@ -194,7 +213,10 @@ impl Hub {
         self.updater.changed(self);
     }
 
-    fn set_source_inner(&self, agent: AgentCli, found: Result<Vec<Session>, String>) {
+    fn set_source_inner(&self, agent: AgentCli, mut found: Result<Vec<Session>, String>) {
+        for session in found.iter_mut().flatten() {
+            session.facts.branch = crate::git::branch(&session.cwd);
+        }
         let mut state = self.lock();
         let index = match agent {
             AgentCli::ClaudeCode => 0,
@@ -208,7 +230,10 @@ impl Hub {
                     detail: None,
                 };
                 match agent {
-                    AgentCli::ClaudeCode => state.claude = sessions,
+                    AgentCli::ClaudeCode => {
+                        state.claude = sessions;
+                        hooks::settle(&mut state);
+                    }
                     AgentCli::Codex => state.codex = sessions,
                 }
             }
@@ -258,6 +283,15 @@ impl Hub {
         }
     }
 
+    /// What the context of a Codex thread holds now.
+    pub fn set_context(&self, key: &str, context: ContextUse) {
+        let mut state = self.lock();
+        if state.contexts.insert(key.to_string(), context) != Some(context) {
+            rebuild(&mut state);
+            broadcast_snapshot(&mut state, false);
+        }
+    }
+
     /// Replaces the quotas of one CLI (empty when it cannot be read).
     pub fn set_quotas(&self, agent: AgentCli, quotas: Vec<Quota>) {
         let mut state = self.lock();
@@ -283,6 +317,7 @@ impl Hub {
         {
             let mut state = self.lock();
             state.clients.remove(&id);
+            state.hooks.retain_mut(|w| w.forget(id));
             for terminal in state.terminals.values_mut() {
                 terminal.viewers.remove(&id);
             }
@@ -427,6 +462,36 @@ impl Hub {
                     }
                 });
             }
+            Request::SessionRename { session, name } => {
+                let hub = Arc::clone(self);
+                std::thread::spawn(move || {
+                    let answer = hub.rename(&session, &name);
+                    if let Some(id) = id {
+                        let message = match answer {
+                            Ok(()) => ServerMessage::result(id, &serde_json::json!({})),
+                            Err((code, text)) => ServerMessage::error(id, code, text),
+                        };
+                        send_to(&hub.lock(), client, message);
+                    }
+                });
+            }
+            request @ (Request::SessionArchive { .. } | Request::SessionRestore { .. }) => {
+                let hub = Arc::clone(self);
+                std::thread::spawn(move || {
+                    let answer = match request {
+                        Request::SessionArchive { session, stop } => hub.archive(&session, stop),
+                        Request::SessionRestore { session } => hub.restore(&session),
+                        _ => return,
+                    };
+                    if let Some(id) = id {
+                        let message = match answer {
+                            Ok(()) => ServerMessage::result(id, &serde_json::json!({})),
+                            Err((code, text)) => ServerMessage::error(id, code, text),
+                        };
+                        send_to(&hub.lock(), client, message);
+                    }
+                });
+            }
             Request::OpenFolder { session } => {
                 let cwd = self
                     .lock()
@@ -486,12 +551,54 @@ impl Hub {
             | Request::ChatMenu { .. }
             | Request::ChatCommand { .. }
             | Request::ChatFiles { .. }) => self.chat_request(client, id, request),
+            request @ (Request::ImageAdd { .. } | Request::ImageGet { .. }) => {
+                self.image_request(client, id, request);
+            }
             Request::Hook { input } => self.hook(client, id, input),
+            Request::ClaudeHook { enable } => self.claude_hook(client, id, enable),
             Request::ProjectRemove { root } => {
                 let mut state = self.lock();
                 let answer = state.projects.remove(&root);
                 if answer.is_ok() {
                     self.refresh_projects(&mut state);
+                }
+                if let Some(id) = id {
+                    reply(
+                        &state,
+                        match answer {
+                            Ok(()) => ServerMessage::result(id, &serde_json::json!({})),
+                            Err((code, text)) => ServerMessage::error(id, code, text),
+                        },
+                    );
+                }
+            }
+            Request::ProjectOpen { root } => {
+                let state = self.lock();
+                // Only a folder it already knows, never any path.
+                let known = state.projects.roots().contains(&root)
+                    || state.sessions.iter().any(|s| s.project_root == root);
+                let answer = if !known {
+                    Err(("unknown_project", format!("{root} no es un proyecto")))
+                } else if !Path::new(&root).is_dir() {
+                    Err(("open_failed", "la carpeta ya no existe".into()))
+                } else {
+                    open_folder(&root).map_err(|e| ("open_failed", e))
+                };
+                if let Some(id) = id {
+                    reply(
+                        &state,
+                        match answer {
+                            Ok(()) => ServerMessage::result(id, &serde_json::json!({})),
+                            Err((code, text)) => ServerMessage::error(id, code, text),
+                        },
+                    );
+                }
+            }
+            Request::ProjectMove { root, before } => {
+                let mut state = self.lock();
+                let answer = state.projects.reorder(&root, before.as_deref());
+                if answer.is_ok() {
+                    broadcast_snapshot(&mut state, false);
                 }
                 if let Some(id) = id {
                     reply(
@@ -548,7 +655,13 @@ fn rebuild(state: &mut State) {
     let now = now_ms();
     let mut sessions = state.claude.clone();
     sessions.extend(state.codex.iter().cloned());
+    state.archive.settle(&mut sessions);
     let mut sessions = link_sessions(sessions);
+    for session in &mut sessions {
+        if let Some(context) = state.contexts.get(&session.key) {
+            session.facts.context = Some(*context);
+        }
+    }
     let mut since = HashMap::new();
     for session in &mut sessions {
         let stamp = match state.since.get(&session.key) {
@@ -610,6 +723,7 @@ fn snapshot(state: &State) -> ServerMessage {
             .collect(),
         projects: Some(state.projects.infos()),
         projects_error: state.projects.error(),
+        archived: state.archive.list(),
     })
 }
 

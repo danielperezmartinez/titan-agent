@@ -13,6 +13,7 @@ use base64::engine::general_purpose::STANDARD;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::Value;
 
+use crate::archive::ArchivedSession;
 use crate::launch::LaunchSpec;
 use crate::quota::Quota;
 use crate::session::{AgentCli, Session};
@@ -99,11 +100,30 @@ pub enum Request {
     CloseTerminal { terminal: String },
     /// Stop the session with its CLI's official command.
     Stop { session: String },
+    /// Give the session another name with its CLI's official way. Answered
+    /// with `{}` once the CLI has it; errors `unknown_session`, `bad_name`,
+    /// `busy` (a dialog waits), `unsupported` (a session of another
+    /// terminal) and `rename_failed`.
+    SessionRename { session: String, name: String },
+    /// Take the session out of the lists with its CLI's official way
+    /// (ADR-0021); its conversation is kept. Answered with `{}`; errors
+    /// `unknown_session`, `busy` (it works and `stop` is false),
+    /// `unsupported` (a session of another terminal), `config_error` and
+    /// `archive_failed`.
+    SessionArchive {
+        session: String,
+        /// The user knows that it works and that this stops it.
+        #[serde(default)]
+        stop: bool,
+    },
+    /// Bring an archived session back. Answered with `{}`; errors
+    /// `unknown_session` and `restore_failed`.
+    SessionRestore { session: String },
     /// Open the session's working folder in the file manager.
     OpenFolder { session: String },
-    /// Launch a new session with the official CLI (ADR-0002). `token` is
-    /// unique per click of the user; `command` is the line the user saw and
-    /// must equal `spec.command_line()`. Answered with [`LaunchResult`].
+    /// Launch a new session with the official CLI (ADR-0016). `token` is
+    /// unique per click of the user; `command` is the line of the spec the
+    /// client sends and must equal `spec.command_line()`. Answered with [`LaunchResult`].
     Launch {
         token: String,
         spec: LaunchSpec,
@@ -135,6 +155,18 @@ pub enum Request {
     /// Forget an imported project; its folder is never touched. Answered
     /// with `{}`, also when it was not imported.
     ProjectRemove { root: String },
+    /// Open the folder of a project the daemon knows (imported or with
+    /// sessions) in the file manager. Answered with `{}`; errors
+    /// `unknown_project` and `open_failed`.
+    ProjectOpen { root: String },
+    /// Put an imported project right before another one, or last without
+    /// `before` (ADR-0017). Answered with `{}`; errors `unknown_project`
+    /// (either is not imported) and `config_error`.
+    ProjectMove {
+        root: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        before: Option<String>,
+    },
     /// Open the chat of a session (ADR-0012): answered with
     /// [`ChatSnapshot`]; from then on this client gets its `chat_item`,
     /// `chat_state` and `chat_request` events.
@@ -142,7 +174,20 @@ pub enum Request {
     /// Stop getting the chat's events. Answered with `{}`.
     ChatClose { session: String },
     /// Send what the user wrote. Answered with [`ChatSendResult`].
-    ChatSend { session: String, text: String },
+    ChatSend {
+        session: String,
+        text: String,
+        /// Names of images kept with `image_add`; the text may then be empty.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<String>,
+    },
+    /// Keep an image (its bytes in base64) to send it later (ADR-0022).
+    /// Answered with [`ImageAddResult`]; errors `bad_image` and
+    /// `image_failed`.
+    ImageAdd { data: String },
+    /// The bytes of an image kept by the daemon. Answered with
+    /// [`ImageGetResult`]; error `not_found`.
+    ImageGet { name: String },
     /// Take a message out of the queue. Answered with `{}`.
     ChatUnqueue { session: String, id: String },
     /// Stop the turn in progress. Answered with `{}`.
@@ -170,6 +215,21 @@ pub enum Request {
     /// the chat, or at once with no output when the session's chat is not
     /// open.
     Hook { input: serde_json::Value },
+    /// titan-agent's hook in the user's Claude Code settings, for every
+    /// session (ADR-0024): read it (`enable` absent) or put it in or take
+    /// it out. Answered with [`ClaudeHookResult`]; errors `unsupported` (no
+    /// hook command, or no home) and `config_error` (the settings cannot
+    /// be read or written; they are left as they were).
+    ClaudeHook {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enable: Option<bool>,
+    },
+}
+
+/// Answer of `claude_hook`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaudeHookResult {
+    pub state: crate::chat::claude::hooks::GlobalHook,
 }
 
 /// Answer of `hook`: what the hook prints; `None`, no decision.
@@ -204,6 +264,21 @@ pub struct ChatSendResult {
     pub outcome: SendOutcome,
     /// The queued message's id (for `chat_unqueue`) or the turn's id.
     pub id: String,
+}
+
+/// Answer of `image_add`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageAddResult {
+    /// For `chat_send`.
+    pub name: String,
+    /// For [`LaunchSpec::images`].
+    pub path: String,
+}
+
+/// Answer of `image_get`: its bytes in base64.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImageGetResult {
+    pub data: String,
 }
 
 /// Answer of `chat_menu`.
@@ -374,6 +449,9 @@ pub enum Event {
         /// Why `projects.json` could not be read, if it could not.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         projects_error: Option<String>,
+        /// Sessions archived from titan-agent, newest first (ADR-0021).
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        archived: Vec<ArchivedSession>,
     },
     /// Output of a terminal, in base64.
     Output { terminal: String, data: String },

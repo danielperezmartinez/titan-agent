@@ -5,7 +5,7 @@ Resumen: 'Primera ronda de pulido tras la v1 de escritorio (v0.4.0), versión 0.
 Decisiones: 'Versión 0.5.0 sin etiqueta y nada de 1.x hasta que lo decida el usuario (regla en README → Publicación). El usuario pausó la comparación de variantes durante la ronda: solo queda la variante equipo v4, y el objetivo pasa a detectar y corregir las carencias del equipo. La transcripción se lee por el app-server de Codex (decisión del usuario).'
 Bloqueada: []
 Fecha de creación: 2026-11-16T23:15:00+01:00
-Última modificación: 2026-11-17T15:35:00+01:00
+Última modificación: 2026-12-17T09:20:00+01:00
 ---
 
 # Ronda de arreglos 0.5.0
@@ -13,7 +13,7 @@ Fecha de creación: 2026-11-16T23:15:00+01:00
 ## Objetivo
 
 Después de integrar la v1 de escritorio (fases 0–3, v0.4.0) y aplazar la
-[[Fase 4 - Acceso desde Android en titan-ssh|fase 4]], el usuario quiere
+[[Fase 4 - Interfaz adaptable para usarla desde el móvil|fase 4]], el usuario quiere
 probar y pulir la app hasta que sea un producto sólido. Esta ronda resuelve
 las tres tareas pendientes:
 

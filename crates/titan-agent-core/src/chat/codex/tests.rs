@@ -137,3 +137,207 @@ fn menu_answers_and_skills() {
     assert_eq!(unwrap_shell("/bin/zsh -c \"ls -la\""), "ls -la");
     assert_eq!(unwrap_shell("cargo test"), "cargo test");
 }
+
+fn asks(id: &str) -> Value {
+    json!({"type": "agentMessage", "id": id, "text": "¿Color?\n- Rojo\n- Azul", "delivery": "async",
+        "questions": [{"title": "¿Color?", "options": ["Rojo", "Azul"]}]})
+}
+
+fn says(id: &str, text: &str) -> Value {
+    json!({"type": "userMessage", "id": id, "content": [{"type": "text", "text": text}]})
+}
+
+#[test]
+fn a_question_without_waiting_is_answered_with_a_message() {
+    let mut chat = CodexChat::new("cx:t", "t");
+    let item = |method: &str, item: Value| {
+        note(
+            method,
+            json!({"threadId": "t", "turnId": "u", "item": item}),
+        )
+    };
+    chat.apply(&note(
+        "turn/started",
+        json!({"threadId": "t", "turn": {"id": "u", "startedAt": 50}}),
+    ));
+    assert_eq!(chat.state().since, Some(50));
+    chat.apply(&item("item/started", asks("a")));
+    assert!(chat.state().requests.is_empty(), "not finished yet");
+    let up = chat.apply(&item("item/completed", asks("a")));
+    assert!(matches!(&up[1], ChatUpdate::Request(r) if r.id == "asked-a"));
+    // The turn goes on: nothing is stopped.
+    assert_eq!(chat.state().status, ChatStatus::Working);
+    chat.apply(&item("item/completed", asks("a")));
+    assert_eq!(chat.state().requests.len(), 1, "asked once");
+    let answer = |text: &str| ChatAnswer::Answers {
+        answers: [("0".to_string(), text.to_string())].into(),
+    };
+    assert_eq!(
+        chat.asked_message("asked-a", &answer(" Rojo ")),
+        Some(Ok("Rojo".into()))
+    );
+    assert!(matches!(
+        chat.asked_message("asked-a", &ChatAnswer::Deny),
+        Some(Err(_))
+    ));
+    assert_eq!(chat.asked_message("4", &answer("x")), None);
+    // Anything the user writes answers it too.
+    chat.apply(&item("item/completed", says("m", "Verde")));
+    assert!(chat.state().requests.is_empty());
+    assert!(matches!(
+        chat.asked_message("asked-a", &answer("x")),
+        Some(Err(_))
+    ));
+}
+
+#[test]
+fn the_history_keeps_only_the_questions_nobody_answered() {
+    let mut chat = CodexChat::new("cx:t", "t");
+    chat.load_turns(&json!([
+        {"id": "u2", "status": "completed", "durationMs": 9000, "completedAt": 70, "items": [says("m2", "Rojo"), asks("b")]},
+        {"id": "u1", "status": "interrupted", "items": [says("m1", "hola"), asks("a")]}
+    ]));
+    let ids: Vec<&str> = chat
+        .state()
+        .requests
+        .iter()
+        .map(|r| r.id.as_str())
+        .collect();
+    assert_eq!(ids, ["asked-b"]);
+    assert_eq!(chat.state().status, ChatStatus::Idle);
+    let ends: Vec<&ChatItemKind> = chat
+        .items()
+        .iter()
+        .filter(|i| i.id.starts_with("end-"))
+        .map(|i| &i.kind)
+        .collect();
+    assert_eq!(
+        ends,
+        [
+            &ChatItemKind::TurnEnd {
+                duration_ms: None,
+                at: None,
+                error: Some("interrumpido".into())
+            },
+            &ChatItemKind::TurnEnd {
+                duration_ms: Some(9000),
+                at: Some(70),
+                error: None
+            }
+        ]
+    );
+    chat.set_queue(&json!({"data": [{"id": "q", "input": [{"type": "text", "text": "Azul"}]}]}));
+    chat.settle_asked();
+    assert!(chat.state().requests.is_empty(), "its answer is queued");
+}
+
+#[test]
+fn several_answers_go_with_their_questions() {
+    let question = |id: &str, text: &str| Question {
+        id: id.into(),
+        header: String::new(),
+        question: text.into(),
+        options: vec![],
+        other: true,
+        multi: false,
+    };
+    let questions = [question("0", "¿A?"), question("1", "¿B?")];
+    let mut answers = BTreeMap::from([("0".to_string(), "sí".to_string())]);
+    assert!(asked_text(&questions, &answers).is_err());
+    answers.insert("1".into(), "no".into());
+    assert_eq!(
+        asked_text(&questions, &answers).unwrap(),
+        "¿A?\nsí\n\n¿B?\nno"
+    );
+}
+
+#[test]
+fn every_kind_of_activity_has_its_line() {
+    let shown = |item: Value| match item_kind(&item) {
+        Some(ChatItemKind::Activity {
+            label,
+            what,
+            output,
+            failed,
+        }) => (format!("{label} {what}"), output, failed),
+        other => panic!("{other:?}"),
+    };
+    let line = |item: Value| shown(item).0;
+    let read = json!({"type": "read", "command": "cat a.rs", "name": "a.rs", "path": "/p/a.rs"});
+    let search = json!({"type": "search", "command": "rg x src", "query": "x", "path": "src"});
+    let run = |actions: Value, code: i64, out: &str| {
+        json!({"type": "commandExecution", "command": "rg x src", "commandActions": actions,
+            "exitCode": code, "aggregatedOutput": out})
+    };
+    assert_eq!(
+        shown(run(json!([read, search]), 0, "fn a() {}\n")),
+        (
+            "Leyó a.rs, buscó «x» en src".into(),
+            Some("fn a() {}".into()),
+            false
+        )
+    );
+    assert!(!shown(run(json!([search]), 1, "")).2, "nothing found");
+    assert!(shown(run(json!([search]), 2, "")).2);
+    // One action it does not know: a plain command.
+    assert!(matches!(
+        item_kind(&run(
+            json!([read, {"type": "unknown", "command": "make"}]),
+            0,
+            ""
+        )),
+        Some(ChatItemKind::Command { .. })
+    ));
+    assert_eq!(
+        shown(
+            json!({"type": "webSearch", "query": "q", "action": {"type": "search", "queries": ["uno", "dos"]},
+            "results": [{"title": "T", "url": "https://e.x"}]})
+        ),
+        (
+            "Buscó en la web uno, dos".into(),
+            Some("T · https://e.x".into()),
+            false
+        )
+    );
+    assert_eq!(
+        line(
+            json!({"type": "webSearch", "query": "", "action": {"type": "openPage", "url": "https://e.x"}})
+        ),
+        "Abrió https://e.x"
+    );
+    assert_eq!(
+        shown(
+            json!({"type": "mcpToolCall", "server": "docs", "tool": "find", "arguments": {"q": 1},
+            "status": "failed", "error": {"message": "sin red"}})
+        ),
+        (
+            "Usó docs.find({\"q\":1})".into(),
+            Some("sin red".into()),
+            true
+        )
+    );
+    assert_eq!(
+        shown(
+            json!({"type": "collabAgentToolCall", "tool": "wait", "status": "completed",
+            "agentsStates": {"t2": {"status": "completed", "message": "listo"}}})
+        ),
+        (
+            "Esperó a sus subagentes ".into(),
+            Some("listo".into()),
+            false
+        )
+    );
+    assert_eq!(
+        line(json!({"type": "subAgentActivity", "agentPath": "/root/tests", "kind": "completed"})),
+        "Subagente /root/tests terminó"
+    );
+    assert_eq!(
+        line(json!({"type": "imageView", "path": "/p/a.png"})),
+        "Vio la imagen /p/a.png"
+    );
+    assert_eq!(item_kind(&json!({"type": "sleep", "durationMs": 5})), None);
+    assert_eq!(item_kind(&json!({"type": "plan"})), None);
+    assert!(
+        matches!(item_kind(&json!({"type": "plan", "text": "1. x"})), Some(ChatItemKind::Agent { text }) if text.ends_with("1. x"))
+    );
+}

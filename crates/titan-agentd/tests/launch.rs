@@ -65,6 +65,7 @@ impl Fixture {
             .env("TITAN_AGENTD_CODEX", dir.join("codex"))
             .env("TITAN_AGENTD_POLL_MS", "100")
             .env("HOME", &dir)
+            .env_remove("XDG_CONFIG_HOME")
             .env("FAKE_DIR", &dir)
             .stdin(Stdio::null())
             .stdout(Stdio::null())
@@ -123,6 +124,7 @@ impl Fixture {
             .into(),
             brief: brief.into(),
             settings: None,
+            images: Vec::new(),
         }
     }
     fn calls(&self, agent: &str) -> usize {

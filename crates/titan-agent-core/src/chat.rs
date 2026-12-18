@@ -16,6 +16,8 @@ pub mod codex;
 pub const CHAT_ITEMS: usize = 300;
 /// Characters (not bytes) kept of an item's text or diff.
 pub const CHAT_TEXT_MAX: usize = 20_000;
+/// Characters kept of what a command printed.
+pub const CHAT_OUTPUT_MAX: usize = 4_000;
 
 /// One block of the conversation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -35,16 +37,55 @@ pub struct ChatItem {
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum ChatItemKind {
     /// A message of the user.
-    User { text: String },
+    User {
+        text: String,
+        /// The names of its images ([`crate::images`]); empty for one that
+        /// the daemon cannot give.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        images: Vec<String>,
+    },
     /// Text of the agent.
     Agent { text: String },
     /// The agent's reasoning summary (shown folded).
     Reasoning { text: String },
-    /// A command and, once finished, its exit code.
+    /// A command and, once finished, its exit code and what it printed.
     Command {
         command: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         exit_code: Option<i64>,
+        /// The tool that ran, when it is not a plain shell command of Codex
+        /// (`Bash`, `Read`…).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tool: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output: Option<String>,
+        /// How long it ran, if the CLI says it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<u64>,
+    },
+    /// Anything else the agent did (a web search, a file read, a tool of an
+    /// MCP server, a subagent…): what it did, to what, and what it gave.
+    Activity {
+        label: String,
+        #[serde(default)]
+        what: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        output: Option<String>,
+        #[serde(default)]
+        failed: bool,
+    },
+    /// Questions the agent asked without stopping to wait (Codex's
+    /// `request_user_input_async`): the answer is the user's next message.
+    Asked { questions: Vec<Question> },
+    /// The end of a turn: how long it took, when it ended (Unix seconds)
+    /// and what stopped it, if it did not end well.
+    TurnEnd {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        duration_ms: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        at: Option<i64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
     },
     /// Files changed by one item, with their diff.
     FileChange { paths: Vec<String>, diff: String },
@@ -108,6 +149,9 @@ pub struct ChatState {
     /// Why the status is `read_only` or `unreadable`, if it is.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<String>,
+    /// When the turn in progress started (Unix seconds), if it is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<i64>,
 }
 
 /// Something the session asks the user.
@@ -157,6 +201,11 @@ pub struct Question {
     pub options: Vec<QuestionOption>,
     /// Whether a free answer («otra») is allowed.
     pub other: bool,
+    /// Several options may be chosen (Claude Code's `multiSelect`); the
+    /// answer is their labels, joined by `, `. Absent on the wire when
+    /// false, as before 0.10.0.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub multi: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -217,10 +266,40 @@ pub enum MenuAction {
 
 /// `text` cut to [`CHAT_TEXT_MAX`] characters, with `…` when it is cut.
 pub fn clip_text(text: &str) -> String {
-    if text.chars().count() <= CHAT_TEXT_MAX {
+    clip(text, CHAT_TEXT_MAX)
+}
+
+/// What a command printed, without its colours nor the blank lines around
+/// it, cut to [`CHAT_OUTPUT_MAX`]; `None` when it printed nothing.
+pub fn clip_output(text: &str) -> Option<String> {
+    let mut plain = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            // An escape sequence: `ESC [ … letter`, or `ESC` and one char.
+            '\u{1b}' => {
+                if chars.next() == Some('[') {
+                    for c in chars.by_ref() {
+                        if ('@'..='~').contains(&c) {
+                            break;
+                        }
+                    }
+                }
+            }
+            '\r' => {}
+            '\t' => plain.push_str("    "),
+            c => plain.push(c),
+        }
+    }
+    let plain = plain.trim_end().trim_start_matches('\n');
+    (!plain.is_empty()).then(|| clip(plain, CHAT_OUTPUT_MAX))
+}
+
+fn clip(text: &str, max: usize) -> String {
+    if text.chars().count() <= max {
         return text.to_string();
     }
-    let mut cut: String = text.chars().take(CHAT_TEXT_MAX - 1).collect();
+    let mut cut: String = text.chars().take(max - 1).collect();
     cut.push('…');
     cut
 }

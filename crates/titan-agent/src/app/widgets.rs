@@ -3,12 +3,29 @@
 use gpui::{Div, FontWeight, SharedString, Stateful, div, prelude::*, px};
 use titan_agent_core::session::{AgentCli, SessionState};
 
+use titan_agent::pulse::pulse;
+
 use crate::theme::{self, color};
 
-/// ASCII marker of a state. The spinner `| / - \` belongs to the monitor
-/// (phase 3); the tree and the bar show the plain marker.
-pub(super) fn state_marker(state: SessionState, _now_ms: i64) -> String {
-    state.marker().to_string()
+use super::MainView;
+
+/// ASCII marker of a state, in its colour. The one of a session that works
+/// blinks softly (see [`MainView::pulsing`], which redraws it).
+pub(super) fn state_mark(state: SessionState, now_ms: i64) -> Div {
+    div()
+        .flex_none()
+        .text_color(color(theme::state_color(state)))
+        .when(state == SessionState::Working, |d| d.opacity(pulse(now_ms)))
+        .child(state.marker())
+}
+
+impl MainView {
+    /// Whether a marker blinks: some session works.
+    pub(super) fn pulsing(&self) -> bool {
+        self.sessions
+            .iter()
+            .any(|s| s.state == SessionState::Working)
+    }
 }
 
 pub(super) fn marked(marker: &str, marker_color: u32, text: impl Into<SharedString>) -> Div {

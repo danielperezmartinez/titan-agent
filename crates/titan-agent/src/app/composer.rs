@@ -7,24 +7,31 @@
 //! GPUI ships no text field (ADR-0003), so this follows its `input.rs`
 //! example: the platform input handler delivers typed text and IME
 //! composition, key presses handle editing and movement, and a custom element
-//! shapes the text with wrapping. The text is only ever what the user typed
-//! (ADR-0002): nothing here completes or rewrites it.
+//! ([`paint`]) shapes the text with wrapping and gives its markdown a look.
+//! The text is only ever what the user typed (ADR-0016): nothing here
+//! completes or rewrites it.
 
 use titan_agent::composer::{
-    ComposerText, Effect, MIN_ROWS, edit_key, normalize_paste, rows_shown,
+    ComposerText, EditKey, Effect, MAX_ROWS, MIN_ROWS, edit_key, normalize_paste, rows_shown,
 };
+use titan_agent::undo::History;
 
 use std::ops::Range;
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, ElementId, ElementInputHandler,
-    EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, KeyDownEvent,
-    LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point,
-    ScrollEvent, SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine,
-    fill, point, prelude::*, px, relative, size,
+    App, Bounds, ClipboardEntry, ClipboardItem, Context, CursorStyle, EntityInputHandler,
+    EventEmitter, ExternalPaths, FocusHandle, Focusable, KeyDownEvent, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollEvent, SharedString, UTF16Selection, Window,
+    point, prelude::*, px, size,
 };
 
-use crate::theme::{self, color, hairline, hsla};
+use crate::theme::{self, color, hairline};
+
+use super::images::{ATTACHED_ROW, Attached, Source, attached_row};
+
+mod paint;
+
+use paint::{ComposerElement, LaidLine};
 
 pub const FONT_SIZE: f32 = 13.;
 pub const LINE_HEIGHT: f32 = 19.;
@@ -38,6 +45,8 @@ pub enum ComposerEvent {
     Blurred,
     /// A key for the menu of the field, while it is open.
     MenuKey(MenuKey),
+    /// The user pasted or dropped images.
+    Attach(Vec<Source>),
 }
 
 /// The keys the open menu takes from the field.
@@ -51,17 +60,17 @@ pub enum MenuKey {
     Close,
 }
 
-/// One hard line of the last layout: its shaped text, where it starts in
-/// the text and its top inside the content.
-struct LaidLine {
-    line: WrappedLine,
-    start: usize,
-    top: Pixels,
-}
-
 pub struct Composer {
     focus: FocusHandle,
     pub content: ComposerText,
+    /// The text as of the last change or move, and the steps before it.
+    settled: ComposerText,
+    history: History,
+    /// One line only (a name): Enter accepts it and Escape leaves it.
+    single: bool,
+    /// A field of one line whose text wraps (and grows) instead of
+    /// scrolling sideways: a long answer is read whole.
+    wrap: bool,
     placeholder: SharedString,
     lines: Vec<LaidLine>,
     /// Content origin on screen (bounds origin minus the scroll).
@@ -79,6 +88,8 @@ pub struct Composer {
     pub last_sent: Option<String>,
     /// A menu is open over the field: ↑, ↓, Tab, Enter and Esc go to it.
     pub menu: bool,
+    /// Images that go with the text.
+    pub(super) attached: Vec<Attached>,
 }
 
 impl EventEmitter<ComposerEvent> for Composer {}
@@ -88,6 +99,10 @@ impl Composer {
         Composer {
             focus: cx.focus_handle(),
             content: ComposerText::default(),
+            settled: ComposerText::default(),
+            history: History::default(),
+            single: false,
+            wrap: false,
             placeholder: placeholder.to_string().into(),
             lines: Vec::new(),
             origin: Point::default(),
@@ -99,7 +114,52 @@ impl Composer {
             reveal: true,
             last_sent: None,
             menu: false,
+            attached: Vec::new(),
         }
+    }
+
+    /// A field of one line with `text` selected, to write over it.
+    pub fn single_line(text: &str, cx: &mut Context<Self>) -> Composer {
+        let mut field = Composer::new("", cx);
+        field.single = true;
+        field.set_text(text);
+        field.content.select_all();
+        field.settled = field.content.clone();
+        field
+    }
+
+    /// An empty field of one line whose text wraps, with `placeholder`.
+    pub fn wrapping_line(placeholder: &str, cx: &mut Context<Self>) -> Composer {
+        let mut field = Composer::single_line("", cx);
+        field.wrap = true;
+        field.visual_lines = 1;
+        field.set_placeholder(placeholder);
+        field
+    }
+
+    /// Another text from outside (a draft, another session): there is
+    /// nothing to undo in it.
+    pub fn set_text(&mut self, text: &str) {
+        self.content = ComposerText::default();
+        self.content.replace(None, text);
+        self.settled = self.content.clone();
+        self.history = History::default();
+        self.scroll = px(0.);
+        self.reveal = true;
+    }
+
+    /// Puts `text` in place of `range`, as one step to undo.
+    pub fn insert(&mut self, range: Range<usize>, text: &str, cx: &mut Context<Self>) {
+        self.content.replace(Some(range), text);
+        self.record();
+        cx.emit(ComposerEvent::Changed);
+        cx.notify();
+    }
+
+    fn record(&mut self) {
+        self.history.edited(&self.settled, &self.content);
+        self.settled = self.content.clone();
+        self.reveal = true;
     }
 
     /// The help shown while the field is empty.
@@ -113,15 +173,20 @@ impl Composer {
         &self.content.text
     }
 
+    /// The attached images are others.
+    pub(super) fn attached_changed(&mut self, cx: &mut Context<Self>) {
+        cx.emit(ComposerEvent::Changed);
+        cx.notify();
+    }
+
     pub fn clear(&mut self, cx: &mut Context<Self>) {
-        self.content = ComposerText::default();
-        self.scroll = px(0.);
+        self.set_text("");
         cx.emit(ComposerEvent::Changed);
         cx.notify();
     }
 
     fn changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.reveal = true;
+        self.record();
         window.notify_text_input_changed(&self.focus);
         cx.emit(ComposerEvent::Changed);
         cx.notify();
@@ -129,6 +194,8 @@ impl Composer {
 
     fn moved(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.reveal = true;
+        self.history.moved();
+        self.settled = self.content.clone();
         window.notify_text_selection_changed(&self.focus);
         cx.notify();
     }
@@ -151,6 +218,40 @@ impl Composer {
                 cx.emit(ComposerEvent::MenuKey(key));
                 cx.stop_propagation();
                 return;
+            }
+        }
+        if self.single {
+            let left = match edit_key(keystroke) {
+                Some(EditKey::Enter | EditKey::ShiftEnter) => Some(ComposerEvent::Submit),
+                Some(EditKey::Escape) => Some(ComposerEvent::Blurred),
+                // No tabs in it, and no focus to pass on.
+                Some(EditKey::Tab | EditKey::ShiftTab) => {
+                    cx.stop_propagation();
+                    return;
+                }
+                Some(EditKey::Up) | None => return self.unhandled(event, window, cx),
+            };
+            if let Some(left) = left {
+                cx.emit(left);
+            }
+            cx.stop_propagation();
+            return;
+        }
+        // Without text, the keys of a message act on its images.
+        if plain && !self.attached.is_empty() && self.content.text.trim().is_empty() {
+            match keystroke.key.as_str() {
+                "enter" if self.content.marked.is_none() => {
+                    cx.emit(ComposerEvent::Submit);
+                    cx.stop_propagation();
+                    return;
+                }
+                "backspace" if self.content.text.is_empty() => {
+                    self.attached.pop();
+                    self.attached_changed(cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                _ => {}
             }
         }
         if let Some(key) = edit_key(keystroke) {
@@ -184,6 +285,12 @@ impl Composer {
         match keystroke.key.as_str() {
             "backspace" | "delete" => {
                 let forward = keystroke.key == "delete";
+                if !forward && !ctrl && !self.single && text.leave_item() {
+                    self.changed(window, cx);
+                    self.goal_x = None;
+                    cx.stop_propagation();
+                    return;
+                }
                 if ctrl && text.selection.is_empty() {
                     let other = if forward {
                         text.next_word(cursor)
@@ -239,6 +346,28 @@ impl Composer {
                 text.go(to, shift);
                 self.moved(window, cx);
             }
+            "z" | "y" if ctrl => {
+                let redo = shift || keystroke.key == "y";
+                let step = if redo {
+                    self.history.redo(&self.content)
+                } else {
+                    self.history.undo(&self.content)
+                };
+                if let Some(step) = step {
+                    self.content = step;
+                    // Not a step of its own.
+                    self.settled = self.content.clone();
+                    self.changed(window, cx);
+                }
+            }
+            "b" | "i" | "e" if ctrl && !shift && !self.single => {
+                text.toggle_mark(match keystroke.key.as_str() {
+                    "b" => "**",
+                    "i" => "*",
+                    _ => "`",
+                });
+                self.changed(window, cx);
+            }
             "a" if ctrl => {
                 text.select_all();
                 self.moved(window, cx);
@@ -255,8 +384,19 @@ impl Composer {
                 }
             }
             "v" if ctrl => {
-                if let Some(paste) = cx.read_from_clipboard().and_then(|item| item.text()) {
-                    text.replace(None, &normalize_paste(&paste));
+                let item = cx.read_from_clipboard();
+                let images = item.as_ref().map(pasted_images).unwrap_or_default();
+                if !images.is_empty() {
+                    // A field of one line has no room for them.
+                    if !self.single {
+                        cx.emit(ComposerEvent::Attach(images));
+                    }
+                } else if let Some(paste) = item.and_then(|item| item.text()) {
+                    let mut paste = normalize_paste(&paste);
+                    if self.single {
+                        paste = paste.replace('\n', " ");
+                    }
+                    text.replace(None, &paste);
                     self.changed(window, cx);
                 }
             }
@@ -282,46 +422,20 @@ impl Composer {
         if y < px(0.) {
             return Some(0);
         }
-        let total = line_height * self.visual_count() as f32;
+        let total = line_height * self.visual_lines as f32;
         if y >= total {
             return Some(self.content.text.len());
         }
         Some(self.offset_for_content_point(point(x, y)))
     }
 
-    fn visual_count(&self) -> usize {
-        self.lines
-            .iter()
-            .map(|l| l.line.wrap_boundaries().len() + 1)
-            .sum()
-    }
-
     /// Top-left of the char at `offset`, in content coordinates.
     fn position_for_offset(&self, offset: usize) -> Option<Point<Pixels>> {
-        let line_height = px(LINE_HEIGHT);
-        let laid = self.lines.iter().rev().find(|l| l.start <= offset)?;
-        let local = laid
-            .line
-            .position_for_index(offset - laid.start, line_height)?;
-        Some(point(local.x, laid.top + local.y))
+        paint::position(&self.lines, offset)
     }
 
     fn offset_for_content_point(&self, p: Point<Pixels>) -> usize {
-        let line_height = px(LINE_HEIGHT);
-        let Some(laid) = self
-            .lines
-            .iter()
-            .rev()
-            .find(|l| l.top <= p.y)
-            .or(self.lines.first())
-        else {
-            return 0;
-        };
-        let local = point(p.x.max(px(0.)), (p.y - laid.top).max(px(0.)));
-        let index = match laid.line.closest_index_for_position(local, line_height) {
-            Ok(i) | Err(i) => i,
-        };
-        (laid.start + index).min(self.content.text.len())
+        paint::offset_at(&self.lines, p).min(self.content.text.len())
     }
 
     fn offset_for_mouse(&self, position: Point<Pixels>) -> usize {
@@ -330,9 +444,14 @@ impl Composer {
 
     fn mouse_down(&mut self, event: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         self.focus.focus(window, cx);
-        self.selecting = true;
+        // A word or a line stays as it is until the next click.
+        self.selecting = event.click_count < 2;
         let offset = self.offset_for_mouse(event.position);
-        if event.click_count >= 2 && !event.modifiers.shift {
+        if event.click_count > 2 && !event.modifiers.shift {
+            // The whole line.
+            self.content.selection = self.content.line_start(offset)..self.content.line_end(offset);
+            self.content.reversed = false;
+        } else if event.click_count == 2 && !event.modifiers.shift {
             let start = self
                 .content
                 .previous_word(self.content.next_boundary(offset));
@@ -365,10 +484,49 @@ impl Composer {
         cx.notify();
     }
 
+    fn rows(&self) -> usize {
+        if self.single && self.wrap {
+            self.visual_lines.clamp(1, MAX_ROWS)
+        } else if self.single {
+            1
+        } else {
+            rows_shown(self.visual_lines)
+        }
+    }
+
     fn max_scroll(&self) -> Pixels {
-        let shown = rows_shown(self.visual_lines);
+        let shown = self.rows();
         px(LINE_HEIGHT) * self.visual_lines.saturating_sub(shown) as f32
     }
+}
+
+/// The images of the clipboard: copied as such, or as files.
+fn pasted_images(item: &ClipboardItem) -> Vec<Source> {
+    item.entries()
+        .iter()
+        .flat_map(|entry| match entry {
+            ClipboardEntry::Image(image) => vec![Source::Bytes(image.bytes.clone())],
+            ClipboardEntry::ExternalPaths(paths) => image_files(paths),
+            ClipboardEntry::String(_) => Vec::new(),
+        })
+        .collect()
+}
+
+/// The files that are images, by their extension.
+fn image_files(paths: &ExternalPaths) -> Vec<Source> {
+    let image = |path: &&std::path::PathBuf| {
+        path.extension().is_some_and(|extension| {
+            ["png", "jpg", "jpeg", "gif", "webp", "bmp", "tif", "tiff"]
+                .iter()
+                .any(|known| extension.eq_ignore_ascii_case(known))
+        })
+    };
+    paths
+        .paths()
+        .iter()
+        .filter(image)
+        .map(|path| Source::File(path.clone()))
+        .collect()
 }
 
 impl EntityInputHandler for Composer {
@@ -482,8 +640,12 @@ impl Focusable for Composer {
 
 impl Render for Composer {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let shown = rows_shown(self.visual_lines);
+        let shown = self.rows();
+        // Padding and border, above and below.
+        let (pad_x, pad_y) = if self.single { (6., 3.) } else { (12., 10.) };
         let focused = self.focus.is_focused(window);
+        let images = (!self.attached.is_empty()).then(|| attached_row(&self.attached, cx));
+        let row = if images.is_some() { ATTACHED_ROW } else { 0. };
         gpui::div()
             .id("composer")
             .key_context("Composer")
@@ -495,10 +657,10 @@ impl Render for Composer {
             .on_mouse_up_out(MouseButton::Left, cx.listener(Self::mouse_up))
             .on_mouse_move(cx.listener(Self::mouse_move))
             .on_scroll(cx.listener(Self::scroll_wheel))
-            .px(px(12.))
-            .py(px(10.))
+            .px(px(pad_x))
+            .py(px(pad_y))
             .w_full()
-            .h(px(LINE_HEIGHT * shown as f32 + 22.))
+            .h(px(LINE_HEIGHT * shown as f32 + row + 2. * pad_y + 2.))
             .border_1()
             .border_color(if focused {
                 color(theme::ACCENT)
@@ -509,255 +671,16 @@ impl Render for Composer {
             .bg(color(theme::SURFACE))
             .text_size(px(FONT_SIZE))
             .line_height(px(LINE_HEIGHT))
+            .when(!self.single, |d| {
+                d.drag_over::<ExternalPaths>(|d, _, _, _| d.border_color(color(theme::ACCENT)))
+                    .on_drop(cx.listener(|_, paths: &ExternalPaths, _, cx| {
+                        let images = image_files(paths);
+                        if !images.is_empty() {
+                            cx.emit(ComposerEvent::Attach(images));
+                        }
+                    }))
+            })
+            .children(images)
             .child(ComposerElement { input: cx.entity() })
-    }
-}
-
-struct ComposerElement {
-    input: gpui::Entity<Composer>,
-}
-
-struct Prepainted {
-    selection: Vec<PaintQuad>,
-    cursor: Option<PaintQuad>,
-}
-
-impl IntoElement for ComposerElement {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
-impl Element for ComposerElement {
-    type RequestLayoutState = ();
-    type PrepaintState = Prepainted;
-
-    fn id(&self) -> Option<ElementId> {
-        None
-    }
-
-    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
-        None
-    }
-
-    fn request_layout(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&gpui::InspectorElementId>,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> (LayoutId, ()) {
-        let mut style = Style::default();
-        style.size.width = relative(1.).into();
-        style.size.height = relative(1.).into();
-        (window.request_layout(style, [], cx), ())
-    }
-
-    fn prepaint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&gpui::InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _: &mut (),
-        window: &mut Window,
-        cx: &mut App,
-    ) -> Prepainted {
-        let input = self.input.read(cx);
-        let content = input.content.clone();
-        let empty = content.text.is_empty();
-        let style = window.text_style();
-        let font_size = px(FONT_SIZE);
-        let line_height = px(LINE_HEIGHT);
-        let (text, text_color): (SharedString, _) = if empty {
-            (input.placeholder.clone(), hsla(theme::STONE))
-        } else {
-            (content.text.clone().into(), hsla(theme::BODY))
-        };
-        let run = TextRun {
-            len: text.len(),
-            font: style.font(),
-            color: text_color,
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        let runs = match &content.marked {
-            Some(marked) if !empty => vec![
-                TextRun {
-                    len: marked.start,
-                    ..run.clone()
-                },
-                TextRun {
-                    len: marked.end - marked.start,
-                    underline: Some(UnderlineStyle {
-                        color: Some(text_color),
-                        thickness: px(1.),
-                        wavy: false,
-                    }),
-                    ..run.clone()
-                },
-                TextRun {
-                    len: text.len() - marked.end,
-                    ..run
-                },
-            ],
-            _ => vec![run],
-        };
-        let shaped = window
-            .text_system()
-            .shape_text(text, font_size, &runs, Some(bounds.size.width), None)
-            .unwrap_or_default();
-
-        let mut laid = Vec::new();
-        let mut start = 0;
-        let mut top = px(0.);
-        for line in shaped {
-            let rows = line.wrap_boundaries().len() + 1;
-            let len = line.len();
-            laid.push(LaidLine {
-                line,
-                start: if empty { 0 } else { start },
-                top,
-            });
-            start += len + 1;
-            top += line_height * rows as f32;
-        }
-        let visual_lines = laid
-            .iter()
-            .map(|l| l.line.wrap_boundaries().len() + 1)
-            .sum::<usize>();
-
-        let focused = input.focus.is_focused(window);
-        let mut scroll = input.scroll;
-        let cursor_offset = if empty { 0 } else { content.cursor() };
-        // Keep the cursor visible.
-        let cursor_at = {
-            let probe = ComposerProbe { lines: &laid };
-            probe.position(cursor_offset)
-        };
-        if let Some(at) = cursor_at.filter(|_| input.reveal) {
-            if at.y < scroll {
-                scroll = at.y;
-            } else if at.y + line_height > scroll + bounds.size.height {
-                scroll = at.y + line_height - bounds.size.height;
-            }
-        }
-        let max_scroll = (top - bounds.size.height).max(px(0.));
-        scroll = scroll.clamp(px(0.), max_scroll);
-        let origin = point(bounds.origin.x, bounds.origin.y - scroll);
-
-        let probe = ComposerProbe { lines: &laid };
-        let mut selection = Vec::new();
-        if !empty && !content.selection.is_empty() {
-            let (Some(a), Some(b)) = (
-                probe.position(content.selection.start),
-                probe.position(content.selection.end),
-            ) else {
-                return Prepainted {
-                    selection,
-                    cursor: None,
-                };
-            };
-            let highlight = color(theme::ACCENT).alpha(0.35);
-            let mut y = a.y;
-            while y <= b.y {
-                let left = if y == a.y { a.x } else { px(0.) };
-                let right = if y == b.y { b.x } else { bounds.size.width };
-                if right > left {
-                    selection.push(fill(
-                        Bounds::from_corners(
-                            origin + point(left, y),
-                            origin + point(right, y + line_height),
-                        ),
-                        highlight,
-                    ));
-                }
-                y += line_height;
-            }
-        }
-        let cursor = (focused && content.marked.is_none())
-            .then_some(cursor_at)
-            .flatten()
-            .map(|at| {
-                fill(
-                    Bounds::new(origin + at, size(px(2.), line_height)),
-                    color(theme::ACCENT),
-                )
-            });
-
-        self.input.update(cx, |input, cx| {
-            input.lines = laid;
-            input.origin = origin;
-            input.bounds = Some(bounds);
-            input.scroll = scroll;
-            input.reveal = false;
-            if input.visual_lines != visual_lines {
-                input.visual_lines = visual_lines;
-                cx.notify();
-            }
-        });
-        Prepainted { selection, cursor }
-    }
-
-    fn paint(
-        &mut self,
-        _: Option<&GlobalElementId>,
-        _: Option<&gpui::InspectorElementId>,
-        bounds: Bounds<Pixels>,
-        _: &mut (),
-        prepainted: &mut Prepainted,
-        window: &mut Window,
-        cx: &mut App,
-    ) {
-        let focus = self.input.read(cx).focus.clone();
-        let origin = self.input.read(cx).origin;
-        window.handle_input(
-            &focus,
-            ElementInputHandler::new(bounds, self.input.clone()),
-            cx,
-        );
-        window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
-            for quad in prepainted.selection.drain(..) {
-                window.paint_quad(quad);
-            }
-            self.input.update(cx, |input, cx| {
-                // The placeholder starts after the caret instead of under it.
-                let indent = if input.content.text.is_empty() {
-                    px(4.)
-                } else {
-                    px(0.)
-                };
-                for laid in &input.lines {
-                    let _ = laid.line.paint(
-                        origin + point(indent, laid.top),
-                        px(LINE_HEIGHT),
-                        gpui::TextAlign::Left,
-                        Some(bounds),
-                        window,
-                        cx,
-                    );
-                }
-            });
-            if let Some(cursor) = prepainted.cursor.take() {
-                window.paint_quad(cursor);
-            }
-        });
-    }
-}
-
-/// Position lookups on a layout that is not stored yet.
-struct ComposerProbe<'a> {
-    lines: &'a [LaidLine],
-}
-
-impl ComposerProbe<'_> {
-    fn position(&self, offset: usize) -> Option<Point<Pixels>> {
-        let laid = self.lines.iter().rev().find(|l| l.start <= offset)?;
-        let local = laid
-            .line
-            .position_for_index(offset - laid.start, px(LINE_HEIGHT))?;
-        Some(point(local.x, laid.top + local.y))
     }
 }

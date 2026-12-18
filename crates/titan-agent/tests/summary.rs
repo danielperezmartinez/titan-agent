@@ -43,12 +43,12 @@ fn the_summary_lists_the_live_sessions_of_its_project_in_tree_order() {
     ];
     let projects = [project("/a"), project("/b")];
     assert_eq!(
-        summary_sessions("/a/", &sessions, &projects, &[]),
+        summary_sessions("/a/", &sessions, &projects),
         ["cl:a", "cl:a2"]
     );
-    assert!(summary_sessions("/c", &sessions, &projects, &[]).is_empty());
+    assert!(summary_sessions("/c", &sessions, &projects).is_empty());
     // A daemon without projects: the summary still lists them.
-    assert_eq!(summary_sessions("/b", &sessions, &[], &[]), ["cl:b"]);
+    assert_eq!(summary_sessions("/b", &sessions, &[]), ["cl:b"]);
 }
 
 #[test]
@@ -57,14 +57,14 @@ fn a_session_from_another_project_starts_its_own_group() {
         session("cl:a", "/a", "working", None),
         session("cl:b", "/b", "working", Some("cl:a")),
     ];
-    let rows = project_tree(&sessions, &[project("/a")], &[], "");
+    let rows = project_tree(&sessions, &[project("/a")], "");
     assert!(rows.contains(&NavRow::Others));
     assert!(rows.contains(&NavRow::Session {
         key: "cl:b".into(),
         depth: 0,
         branch: ""
     }));
-    let rows = project_tree(&sessions, &[project("/a"), project("/b")], &[], "");
+    let rows = project_tree(&sessions, &[project("/a"), project("/b")], "");
     assert!(!rows.iter().any(|r| matches!(r, NavRow::Empty { .. })));
 }
 

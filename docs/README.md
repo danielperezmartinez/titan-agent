@@ -354,13 +354,14 @@ los agentes:
 ### 5. Framework/stack
 
 - **Rust** para toda la aplicación, con el objetivo de minimizar memoria y CPU.
-- **Escritorio (Linux y Windows): GPUI.** Android no tiene app propia: será un
-  plugin de titan-ssh, después del escritorio. Ver
-  [[Decisiones/ADR-0003 Rust con GPUI en escritorio y Android dentro de titan-ssh]].
+- **Escritorio (Linux y Windows): GPUI.** Android no tiene app propia: se
+  usa esta misma ventana con las aplicaciones remotas de titan-ssh, más un plugin
+  pequeño solo para notificaciones. Ver
+  [[Decisiones/ADR-0023 Rust con GPUI y móvil por las apps remotas de titan-ssh]].
 - La app es una **torre de control**, no un orquestador: no envía prompts por su
   cuenta ni toca credenciales de las CLI, y solo lanza sesiones con las
   salvaguardas de
-  [[Decisiones/ADR-0002 Lanzar sesiones desde la app con salvaguardas]]. Ver
+  [[Decisiones/ADR-0016 Lanzar sesiones sin mostrar el comando]]. Ver
   [[Decisiones/ADR-0001 Torre de control y no orquestador]].
 
 - **Cargo** con un workspace; la versión de Rust se fija con
@@ -398,6 +399,29 @@ llegado a unas 2400 líneas).
 - La revisión de Sol lo comprueba: es uno de sus criterios en
   `.agents/prompts/revisor.md` (que no ve la bóveda y por eso lo resume).
 
+### 8. Sesiones de prueba con el modelo más barato
+
+Decisión del usuario del 2026-12-16: las sesiones reales que se lanzan solo para
+probar algo (la app, el daemon o una CLI) gastan lo mínimo de los límites de uso.
+
+| CLI | Modelo | Esfuerzo |
+| --- | --- | --- |
+| Claude Code | Haiku: `--model haiku --effort low` | `low` |
+| Codex | Luna: `-m gpt-6-luna -c model_reasoning_effort=low` | `low` |
+| agy | Gemini 4 Neon: `--model gemini-4-neon-low` (`agy models` ya no ofrece Flash) | `low` |
+
+- El modelo y el esfuerzo se ponen **siempre**, también al reanudar
+  (`claude --bg --resume <id> --model haiku --effort low`).
+- **Con Haiku no se usa `--permission-mode plan`**: en ese modo las sesiones de
+  prueba han respondido con Sonnet. Basta el modo normal y un encargo que no
+  use herramientas.
+- El encargo es mínimo («Di solo: hola»), y la sesión se detiene y se borra al
+  terminar.
+- Si lo que se prueba no necesita un modelo, se usan el CLI simulado de los tests
+  o el kit de demo, que no gastan nada.
+- Un modelo mayor solo se usa si la prueba trata de ese modelo, y se avisa antes
+  al usuario.
+
 ## Propósito del proyecto
 
 **titan-agent** es una aplicación hermana de **titan-ssh** (cliente SSH en
@@ -423,12 +447,13 @@ ventana.
   sesiones de todos los CLI, su estado y su agente; al elegir una se ve su
   conversación (hoy, el terminal con el CLI oficial; el chat llega en la
   0.8.0). Ver
-  [[Decisiones visuales/Ventana principal con proyectos importados y monitor por sesión directora]],
+  [[Decisiones visuales/Ventana principal con proyectos importados y monitor por sesión directora]] (con los cambios de
+  [[Decisiones visuales/Proyectos en orden manual y borrador sin comando]]),
   [[Decisiones visuales/Conversación de sesión y campo de texto común]] y
   [[Decisiones/ADR-0012 Chat de sesión sobre las vías oficiales de cada CLI]].
 - **Nueva sesión**: un encargo escrito por el usuario y los ajustes por defecto,
   con las salvaguardas de
-  [[Decisiones/ADR-0002 Lanzar sesiones desde la app con salvaguardas]].
+  [[Decisiones/ADR-0016 Lanzar sesiones sin mostrar el comando]].
 - **Monitor del equipo**: en tiempo real, con tres vistas, desde la sesión
   directora (`[m]`). Ver
   [[Decisiones visuales/Monitor del proyecto en tres vistas]].
@@ -439,7 +464,8 @@ ventana.
   la configuración vigente es la de [[Tareas/Equipo v7]]. **En pausa desde el
   2026-12-11** ([[Tareas/Cerrar la línea del equipo antes de la pausa]]); lo
   que queda por corregir está en [[Tareas/Carencias pendientes del equipo]].
-- **Remoto**: más adelante, desde Android a través de titan-ssh.
+- **Remoto**: más adelante, desde el móvil con las aplicaciones remotas de
+  titan-ssh. Ver [[Tareas/Fase 4 - Interfaz adaptable para usarla desde el móvil]].
 
 Plan de construcción por fases:
 [[Tareas/Implementar titan-agent v1 por fases]].

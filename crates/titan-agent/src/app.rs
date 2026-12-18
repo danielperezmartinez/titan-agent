@@ -9,25 +9,27 @@
 //! field of `composer`, and `session_view`, with the terminal or a
 //! director's monitor), `detail` (session detail), `monitor` (team monitor
 //! and its three views), `chat_view` (the chat of a session, 0.8.0),
-//! `settings`; `menu` and `widgets` are pieces they share.
+//! `settings`. What the daemon answers is in `messages`. The pieces they
+//! share: `menu`, `widgets`, `reorder` (drag and drop of a list),
+//! `scrollbar` and `splitter` (the edge of a pane), both over `strip`, and
+//! `context_menu`, with what the tree offers in `tree_menus` and `rename`.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::time::Duration;
 
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
-    AnyElement, App, Context, Entity, FocusHandle, Focusable, KeyDownEvent, MouseButton,
-    MouseDownEvent, Subscription, Window, div, prelude::*, px,
+    AnyElement, Context, Entity, FocusHandle, Focusable, KeyDownEvent, MouseButton, MouseDownEvent,
+    ScrollHandle, Subscription, Window, div, prelude::*, px,
 };
 use titan_agent::composer::Drafts;
-use titan_agent::conversation::{SessionBody, default_body, settle};
+use titan_agent::conversation::{SessionBody, default_body};
+use titan_agent_core::archive::ArchivedSession;
+use titan_agent_core::chat::claude::hooks::GlobalHook;
 use titan_agent_core::launch::LaunchDefaults;
-use titan_agent_core::monitor::{TaskId, directors};
-use titan_agent_core::protocol::{
-    AttachResult, Event, LaunchResult, ProjectInfo, ServerMessage, SourceStatus, TeamTask,
-    TerminalRef, UpdateState, decode_bytes,
-};
+use titan_agent_core::monitor::TaskId;
+use titan_agent_core::protocol::{ProjectInfo, SourceStatus, TeamTask, TerminalRef};
 use titan_agent_core::quota::Quota;
 use titan_agent_core::session::{AgentCli, Session};
 
@@ -35,25 +37,39 @@ use crate::client::{DaemonClient, Incoming};
 use crate::terminal::TerminalView;
 use crate::theme::{self, color};
 
+mod archive;
 mod chat_blocks;
 mod chat_markdown;
+mod chat_menu;
+mod chat_requests;
+mod chat_select;
 mod chat_view;
 mod composer;
+mod context_menu;
 mod detail;
 mod draft;
 mod header;
+mod images;
 mod menu;
+mod messages;
 mod monitor;
 mod nav;
+mod rename;
+mod reorder;
+mod scrollbar;
 mod session_view;
 mod settings;
+mod splitter;
+mod strip;
 mod summary;
+mod tree_menus;
 mod update_notice;
 mod widgets;
 
 use composer::{Composer, ComposerEvent};
 use draft::NewSession;
 use menu::Menu;
+use messages::Pending;
 use monitor::MonitorTab;
 use widgets::placeholder;
 
@@ -64,27 +80,6 @@ enum Selection {
     Project(String),
     New,
     Settings,
-}
-
-enum Pending {
-    Attach(String),
-    Stop,
-    Open,
-    Launch,
-    /// `chat_open` of this session.
-    ChatOpen(String),
-    /// `chat_menu` of this session.
-    ChatMenu(String),
-    /// `chat_files` of this session.
-    ChatFiles(String),
-    /// Other `chat_*` requests: only an error is shown.
-    Chat,
-    /// An `update_*` request answered with the updater's status.
-    Update,
-    /// `update_apply`: on success the window reopens through the launcher.
-    UpdateApply,
-    /// `project_add` or `project_remove`: the new list comes in `sessions`.
-    Projects,
 }
 
 /// What a project's selection shows: its summary or, from the summary's
@@ -129,6 +124,9 @@ pub struct MainView {
     before_draft: Selection,
     /// Drafts and last sent text of each conversation's field.
     drafts: Drafts,
+    /// The images attached to each draft of `drafts`.
+    draft_images: HashMap<String, Vec<images::Attached>>,
+    pictures: images::Pictures,
     /// Open tasks of each director session, from the last snapshot.
     directors: BTreeMap<String, Vec<TaskId>>,
     /// What the selected session's body shows: terminal or monitor.
@@ -139,14 +137,30 @@ pub struct MainView {
     /// that does not know them (the tree then groups every session).
     projects: Option<Vec<ProjectInfo>>,
     projects_error: Option<String>,
-    /// The last `project_add`/`project_remove` refused, shown in the tree.
-    projects_refused: Option<String>,
+    /// The last order of the tree refused, shown at its top.
+    tree_refused: Option<String>,
+    /// The drag of a project in the tree, and the tree's scroll.
+    reorder: reorder::Reorder,
+    tree_scroll: ScrollHandle,
+    /// The open context menu, and the names being changed.
+    context_menu: Option<context_menu::ContextMenu>,
+    renames: rename::Renames,
+    /// Archived sessions, newest first, the ones being archived or restored,
+    /// and the restored one to select once its CLI lists it.
+    archived: Vec<ArchivedSession>,
+    archiving: HashSet<String>,
+    coming_back: Option<String>,
+    /// Sizes of the panes the user resized.
+    panes: titan_agent::panes::PaneSizes,
     /// What the selected project shows.
     project_body: ProjectBody,
     /// Open the preselected session's monitor once it appears (screenshots).
     demo_body: bool,
     /// The `--settings` of the Claude Code hooks, from the daemon's `hello`.
     claude_settings: Option<String>,
+    /// titan-agent's hook in the user's Claude Code settings (ADR-0024),
+    /// or why it could not be read or changed.
+    claude_hook: Option<Result<GlobalHook, String>>,
     /// The field gave up the focus (Escape): the window keeps it.
     blur_composer: bool,
     /// Real session of each launch, from the last snapshot (it can arrive
@@ -216,8 +230,8 @@ impl MainView {
             }
         })
         .detach();
-        // The monitor moves (dots, lanes, spinner): redraw it often, and
-        // only while it is on screen.
+        // The monitor moves (dots, lanes, spinner) and the marker of a
+        // session that works blinks: redraw often, and only then.
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -225,7 +239,7 @@ impl MainView {
                     .await;
                 if this
                     .update(cx, |view, cx| {
-                        if view.monitor_animating() {
+                        if view.monitor_animating() || view.pulsing() {
                             view.now_ms = now_ms();
                             cx.notify();
                         }
@@ -247,8 +261,7 @@ impl MainView {
             // Screenshots only: text typed beforehand by a person, shown in
             // the field. It is never launched without a click.
             if let Ok(text) = std::env::var("TITAN_AGENT_DEMO_BRIEF") {
-                input.content.text = text.replace("\\n", "\n");
-                input.content.move_to(input.content.text.len());
+                input.set_text(&text.replace("\\n", "\n"));
             }
             input
         });
@@ -261,7 +274,8 @@ impl MainView {
         let chat_events =
             cx.subscribe(
                 &chat_composer,
-                |this, _, event: &ComposerEvent, cx| match event {
+                |this, field, event: &ComposerEvent, cx| match event {
+                    ComposerEvent::Attach(images) => this.attach_images(&field, images.clone(), cx),
                     ComposerEvent::Changed => {
                         this.chat_input_changed(cx);
                         cx.notify();
@@ -275,18 +289,43 @@ impl MainView {
                 },
             );
         let composer_events =
-            cx.subscribe(&brief, |this, _, event: &ComposerEvent, cx| match event {
-                ComposerEvent::Changed => {
-                    this.new.error = None;
-                    cx.notify();
-                }
-                ComposerEvent::Submit => this.launch(cx),
-                ComposerEvent::Blurred => {
-                    this.blur_composer = true;
-                    cx.notify();
-                }
-                ComposerEvent::MenuKey(_) => {}
-            });
+            cx.subscribe(
+                &brief,
+                |this, field, event: &ComposerEvent, cx| match event {
+                    ComposerEvent::Attach(images) => this.attach_images(&field, images.clone(), cx),
+                    ComposerEvent::Changed => {
+                        this.new.error = None;
+                        cx.notify();
+                    }
+                    ComposerEvent::Submit => this.launch(cx),
+                    ComposerEvent::Blurred => {
+                        this.blur_composer = true;
+                        cx.notify();
+                    }
+                    ComposerEvent::MenuKey(_) => {}
+                },
+            );
+        // Screenshots only: image files (separated by `:`) attached to the
+        // field of the chat, or to the draft's, once the window is up.
+        if let Ok(files) = std::env::var("TITAN_AGENT_DEMO_IMAGES") {
+            let draft = std::env::var("TITAN_AGENT_NEW").is_ok();
+            let images = files.split(':').map(|f| images::Source::File(f.into()));
+            let images: Vec<_> = images.collect();
+            cx.spawn(async move |this, cx| {
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(1200))
+                    .await;
+                let _ = this.update(cx, |this: &mut Self, cx| {
+                    let field = if draft {
+                        &this.new.brief
+                    } else {
+                        &this.chat_composer
+                    };
+                    this.attach_images(&field.clone(), images, cx);
+                });
+            })
+            .detach();
+        }
         let demo_menu = match std::env::var("TITAN_AGENT_DEMO_MENU").as_deref() {
             Ok("agent") => Some(Menu::Agent),
             Ok("model") => Some(Menu::Model),
@@ -338,14 +377,25 @@ impl MainView {
             focus_brief: true,
             before_draft: Selection::None,
             drafts: Drafts::default(),
+            draft_images: HashMap::new(),
+            pictures: HashMap::new(),
             directors: BTreeMap::new(),
             body: SessionBody::Terminal,
             projects: None,
             projects_error: None,
-            projects_refused: None,
+            tree_refused: None,
+            reorder: Default::default(),
+            tree_scroll: ScrollHandle::new(),
+            context_menu: None,
+            renames: Default::default(),
+            archived: Vec::new(),
+            archiving: HashSet::new(),
+            coming_back: None,
+            panes: crate::config::load_panes(),
             project_body: ProjectBody::Summary,
             demo_body,
             claude_settings: None,
+            claude_hook: None,
             task_menu,
             blur_composer: false,
             resolved: HashMap::new(),
@@ -386,7 +436,10 @@ impl MainView {
             Incoming::Disconnected(reason) => {
                 self.update.connection += 1;
                 self.chat_connection();
+                self.images_lost(cx);
                 self.connected = false;
+                self.renames_lost();
+                self.archiving.clear();
                 self.status = Some(reason);
                 // The answer will never come: say so instead of waiting, and
                 // never send it again on our own.
@@ -406,191 +459,6 @@ impl MainView {
         cx.notify();
     }
 
-    fn message(&mut self, message: ServerMessage, cx: &mut Context<Self>) {
-        match message {
-            // The connection's own `hello` (id 1): the daemon's version.
-            ServerMessage::Result { id: 1, result } => {
-                if let Ok(hello) =
-                    serde_json::from_value::<titan_agent_core::protocol::HelloResult>(result)
-                {
-                    self.claude_settings = hello.claude_settings;
-                    self.update_hello(hello.daemon, cx);
-                }
-            }
-            ServerMessage::Result { id, result } => match self.pending.remove(&id) {
-                Some(Pending::Update) => self.update_answer(result),
-                Some(Pending::UpdateApply) => self.update_applied(cx),
-                Some(Pending::Attach(session)) => {
-                    if let (Ok(answer), Some(view)) = (
-                        serde_json::from_value::<AttachResult>(result),
-                        self.terminals.get(&session),
-                    ) {
-                        view.update(cx, |view, cx| {
-                            view.attached(answer.terminal, answer.created, cx)
-                        });
-                    }
-                }
-                Some(Pending::Stop) => {
-                    self.notice = Some(("orden de detener enviada al CLI".into(), false));
-                }
-                Some(Pending::Launch) => {
-                    self.new.launching = false;
-                    match serde_json::from_value::<LaunchResult>(result) {
-                        Ok(launched) => self.launched(launched, cx),
-                        Err(error) => self.new.error = Some(error.to_string()),
-                    }
-                }
-                Some(Pending::ChatOpen(key)) => self.chat_opened(&key, Ok(result)),
-                Some(Pending::ChatMenu(key)) => self.chat_menu_answer(&key, Ok(result)),
-                Some(Pending::ChatFiles(key)) => self.chat_files_answer(&key, Ok(result)),
-                Some(Pending::Chat) => {}
-                Some(Pending::Projects) => self.projects_refused = None,
-                Some(Pending::Open) | None => {}
-            },
-            ServerMessage::Error { id, error } => {
-                match id.and_then(|id| self.pending.remove(&id)) {
-                    Some(Pending::Attach(session)) => {
-                        if let Some(view) = self.terminals.get(&session) {
-                            let text = error.message.clone();
-                            view.update(cx, |view, cx| {
-                                view.ended = Some(text);
-                                cx.notify();
-                            });
-                        }
-                        self.notice = Some((error.message, true));
-                    }
-                    Some(Pending::Launch) => {
-                        self.new.launching = false;
-                        self.new.sent = None;
-                        self.new.error = Some(error.message);
-                    }
-                    Some(Pending::ChatOpen(key)) => self.chat_opened(&key, Err(error)),
-                    Some(Pending::ChatMenu(key)) => self.chat_menu_answer(&key, Err(error)),
-                    Some(Pending::ChatFiles(key)) => self.chat_files_answer(&key, Err(error)),
-                    Some(Pending::Chat) => self.chat_failed(error),
-                    Some(Pending::Projects) => self.projects_refused = Some(error.message),
-                    // Sessions started working since the status: ask.
-                    Some(Pending::UpdateApply) if error.code == "confirm_needed" => {
-                        self.update.confirm = true;
-                        // The fresh list of sessions it would close.
-                        let id = self
-                            .client
-                            .request(titan_agent_core::protocol::Request::UpdateStatus);
-                        self.pending.insert(id, Pending::Update);
-                    }
-                    _ => self.notice = Some((error.message, true)),
-                }
-            }
-            ServerMessage::Event(Event::Sessions {
-                sessions,
-                sources,
-                launches,
-                teams,
-                quotas,
-                terminals,
-                projects,
-                projects_error,
-            }) => {
-                self.projects = projects;
-                self.projects_error = projects_error;
-                self.daemon_terminals = terminals;
-                self.sessions = sessions;
-                self.sources = sources;
-                self.teams = teams;
-                self.quotas = quotas;
-                self.directors = directors(&self.teams, &self.sessions);
-                if let Selection::Session(key) = &self.selection {
-                    self.body = settle(&self.body, self.director_tasks(key));
-                }
-                self.follow_launches(&launches, cx);
-                if let Some(fragment) = self.preselect.clone()
-                    && let Some(key) = self
-                        .sessions
-                        .iter()
-                        .find(|s| s.name.contains(&fragment))
-                        .map(|s| s.key.clone())
-                {
-                    self.preselect = None;
-                    // Screenshots: the picker asked for by the scene.
-                    let picker = self.task_menu;
-                    self.select_session(key.clone(), None, cx);
-                    if std::mem::take(&mut self.demo_body) {
-                        self.toggle_monitor(&key, cx);
-                        self.task_menu = picker;
-                    }
-                }
-                if let Ok(name) = std::env::var("TITAN_AGENT_PROJECT")
-                    && self.selection == Selection::None
-                    && let Some(root) = self
-                        .projects
-                        .iter()
-                        .flatten()
-                        .find(|p| p.name == name)
-                        .map(|p| p.root.clone())
-                        .or_else(|| {
-                            self.sessions
-                                .iter()
-                                .find(|s| s.project == name)
-                                .map(|s| s.project_root.clone())
-                        })
-                {
-                    self.select_project(root.clone());
-                    // Screenshots: the monitor of its newest team, here.
-                    if std::mem::take(&mut self.demo_body)
-                        && let Some(line) = titan_agent_core::monitor::project_teams(
-                            &root,
-                            &self.teams,
-                            &self.sessions,
-                            self.now_ms,
-                        )
-                        .into_iter()
-                        .next()
-                    {
-                        self.project_body = ProjectBody::Monitor(line.id);
-                    }
-                }
-                if let ProjectBody::Monitor(task) = &self.project_body
-                    && !self.teams.iter().any(|t| task.matches(t))
-                {
-                    self.project_body = ProjectBody::Summary;
-                }
-                self.preselect_role_chat(cx);
-            }
-            ServerMessage::Event(Event::Output { terminal, data }) => {
-                if let (Some(view), Some(bytes)) =
-                    (self.view_for_terminal(&terminal, cx), decode_bytes(&data))
-                {
-                    view.update(cx, |view, cx| view.feed(&bytes, cx));
-                }
-            }
-            ServerMessage::Event(
-                event @ (Event::ChatItem { .. } | Event::ChatState(_) | Event::ChatRequest { .. }),
-            ) => self.chat_event(&event),
-            ServerMessage::Event(Event::Update(status)) => {
-                if !matches!(status.state, UpdateState::Ready | UpdateState::Waiting) {
-                    self.update.confirm = false;
-                }
-                self.update.status = Some(status);
-            }
-            ServerMessage::Event(Event::TerminalClosed {
-                terminal,
-                exit_code,
-                ..
-            }) => {
-                if let Some(view) = self.view_for_terminal(&terminal, cx) {
-                    view.update(cx, |view, cx| view.closed(exit_code, cx));
-                }
-            }
-        }
-    }
-
-    fn view_for_terminal(&self, terminal: &str, cx: &App) -> Option<Entity<TerminalView>> {
-        self.terminals
-            .values()
-            .find(|view| view.read(cx).terminal.as_deref() == Some(terminal))
-            .cloned()
-    }
-
     fn attach(&mut self, key: &str, cx: &mut Context<Self>) {
         if let Some(view) = self.terminals.get(key) {
             let id = view.update(cx, |view, _| view.attach());
@@ -598,7 +466,15 @@ impl MainView {
         }
     }
 
-    fn select_session(&mut self, key: String, window: Option<&mut Window>, cx: &mut Context<Self>) {
+    fn select_session(
+        &mut self,
+        key: String,
+        mut window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
+        if self.selection != Selection::Session(key.clone()) {
+            self.forget_pictures(window.as_deref_mut(), cx);
+        }
         // Another session (or the director's own row, from its monitor)
         // starts on its conversation: the chat where there is one.
         let agent = self
@@ -611,9 +487,10 @@ impl MainView {
         }
         let draft = self.drafts.draft(&key).to_string();
         let last = self.drafts.last_sent(&key).map(str::to_string);
+        let images = self.draft_images.get(&key).cloned().unwrap_or_default();
         self.chat_composer.update(cx, |composer, cx| {
-            composer.content = Default::default();
-            composer.content.replace(None, &draft);
+            composer.set_text(&draft);
+            composer.attached = images;
             composer.last_sent = last;
             composer.menu = false;
             cx.notify();
@@ -660,6 +537,10 @@ impl MainView {
         let keystroke = &event.keystroke;
         if keystroke.modifiers.control && keystroke.key == "n" {
             self.open_new(window, cx);
+        } else if keystroke.key == "f2" {
+            if let Selection::Session(key) = self.selection.clone() {
+                self.start_rename(&key, window, cx);
+            }
         } else if keystroke.key == "escape" && self.new.menu.is_some() {
             self.new.menu = None;
             cx.notify();
@@ -714,6 +595,26 @@ impl MainView {
     }
 }
 
+impl reorder::ReorderHost for MainView {
+    fn reorder(&mut self) -> &mut reorder::Reorder {
+        &mut self.reorder
+    }
+}
+
+impl splitter::SplitHost for MainView {
+    fn pane_sizes(&mut self) -> &mut titan_agent::panes::PaneSizes {
+        &mut self.panes
+    }
+
+    fn panes_changed(&mut self) {
+        if let Err(error) = crate::config::save_panes(&self.panes) {
+            self.tree_refused = Some(format!(
+                "no se ha guardado el tamaño de los paneles: {error}"
+            ));
+        }
+    }
+}
+
 impl Render for MainView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.viewport_w = f32::from(window.viewport_size().width);
@@ -744,6 +645,15 @@ impl Render for MainView {
             .key_context("Main")
             .track_focus(&self.focus)
             .on_key_down(cx.listener(Self::root_key))
+            // Escape cancels a drag before the focused field or terminal
+            // sees the key.
+            .capture_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
+                if this.context_menu.is_some() {
+                    this.context_menu_key(event, window, cx);
+                } else if event.keystroke.key == "escape" && cx.stop_active_drag(window) {
+                    cx.stop_propagation();
+                }
+            }))
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|_, _: &MouseDownEvent, _, _| {}),
@@ -767,5 +677,6 @@ impl Render for MainView {
                         .child(center),
                 ),
             )
+            .children(self.context_menu_layer(cx))
     }
 }

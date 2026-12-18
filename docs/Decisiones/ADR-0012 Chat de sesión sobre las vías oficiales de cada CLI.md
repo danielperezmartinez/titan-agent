@@ -8,7 +8,7 @@ Consecuencias: Desaparece el «active writer» con titan-team solo si titan-team
 Reemplaza: []
 Reemplazada por: []
 Fecha de creación: 2026-11-17T23:15:00+01:00
-Última modificación: 2026-11-17T23:40:00+01:00
+Última modificación: 2026-12-18T15:40:00+01:00
 ---
 
 # ADR-0012 · Chat de sesión sobre las vías oficiales de cada CLI
@@ -29,7 +29,7 @@ prueba manual del usuario mostró que el flujo no se entiende
 El usuario propone un **chat**: escribe en un campo, ve las respuestas como
 conversación y la app entrega el mensaje a la sesión sin romper la
 comunicación entre agentes. Encaja además con la app de Android
-([[Tareas/Fase 4 - Acceso desde Android en titan-ssh|Fase 4]]), donde un chat
+([[Tareas/Fase 4 - Interfaz adaptable para usarla desde el móvil|Fase 4]]), donde un chat
 es mucho más usable que un terminal.
 
 La investigación se hizo el 2026-11-17 con Codex 0.169.0 y Claude Code
@@ -231,14 +231,20 @@ equipo, y el mismo protocolo del daemon lo llevará a titan-ssh.
     (`AskUserQuestion`, `ExitPlanMode`) y `Elicitation`;
   - el hook pregunta al daemon y espera la respuesta del chat;
   - **si el chat de esa sesión no está abierto, o se agota el tiempo,
-    termina sin decidir** y el diálogo sale en el terminal como siempre;
+    termina sin decidir** y el diálogo sale en el terminal como siempre
+    (desde la 0.10.0 espera también con el chat cerrado, y todo va por
+    `PermissionRequest`:
+    [[ADR-0020 Permisos y preguntas de Claude Code que esperan en el chat|ADR-0020]]);
   - nunca decide solo.
 - **Qué sesiones llevan los hooks**:
   - las que lanza la app los llevan siempre, y se ven en el comando exacto
     (ADR-0002);
   - para las lanzadas fuera, la configuración de la app muestra el
     fragmento de hooks para que el usuario lo añada a sus ajustes si
-    quiere. **La app no edita nunca los ajustes de Claude Code.**
+    quiere. **La app no edita nunca los ajustes de Claude Code.** (Desde la
+    0.10.0, la configuración puede poner el hook en ellos si el usuario lo
+    activa:
+    [[ADR-0024 Sesiones que lanza otra sesión de Claude Code|ADR-0024]].)
 - **Comandos `/`**:
   - las **skills** (de las carpetas de skills del proyecto y del usuario)
     se envían como mensaje con su nombre al principio, sin barra;

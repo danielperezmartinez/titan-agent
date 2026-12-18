@@ -2,6 +2,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::facts::SessionFacts;
+
 /// The official CLI used to run an agent session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -179,12 +181,20 @@ pub struct Session {
     /// `None` when the CLI offers no way to attach to it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub attach: Option<Vec<String>>,
+    /// A dialog of its CLI is open (a permission, a question): it takes no
+    /// message until it is answered. `NeedsYou` without it is a turn that
+    /// ended asking something, which a message answers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dialog: bool,
     /// Whether the daemon can stop it with an official command.
     #[serde(default)]
     pub stoppable: bool,
-    /// Whether this daemon launched it from «Nueva sesión» (ADR-0002).
+    /// Whether this daemon launched it from «Nueva sesión» (ADR-0016).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub launched_here: bool,
+    /// What the detail panel shows besides.
+    #[serde(default, skip_serializing_if = "SessionFacts::is_empty")]
+    pub facts: SessionFacts,
 }
 
 impl Session {

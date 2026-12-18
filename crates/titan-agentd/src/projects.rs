@@ -7,8 +7,8 @@ use std::path::{Path, PathBuf};
 
 use titan_agent_core::project::project_name;
 use titan_agent_core::projects::{
-    ImportedProject, PROJECTS_FILE, add_project, initial_projects, parse_projects, remove_project,
-    render_projects,
+    ImportedProject, PROJECTS_FILE, add_project, initial_projects, move_project, parse_projects,
+    remove_project, render_projects,
 };
 use titan_agent_core::protocol::ProjectInfo;
 use titan_agent_core::session::Session;
@@ -96,6 +96,22 @@ impl ProjectStore {
         self.writable()?;
         let mut list = self.list.clone();
         if remove_project(&mut list, root) {
+            self.commit(list)?;
+        }
+        Ok(())
+    }
+
+    /// `project_move`: the user's order of the list.
+    pub fn reorder(&mut self, root: &str, before: Option<&str>) -> Result<(), Refusal> {
+        self.writable()?;
+        let mut list = self.list.clone();
+        if !move_project(&mut list, root, before) {
+            return Err((
+                "unknown_project",
+                "el proyecto ya no está en la lista".to_string(),
+            ));
+        }
+        if list != self.list {
             self.commit(list)?;
         }
         Ok(())
