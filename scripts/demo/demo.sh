@@ -73,7 +73,7 @@ stop() {
 # Scenes: name, description and the variables the window reads. Each scene
 # sets its own variables here, so a capture never depends on the caller's
 # shell splitting words.
-SCENES="inicio arrastrar arrastrado rueda-arbol rueda-chat barra-chat ancho menu-sesion menu-proyecto archivar archivada recuperada detalle-ancho detalle-cerrado renombrar campo-markdown campo-deshacer terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho chat-desplegado chat-claude chat-plan chat-pregunta chat-otra chat-otra-enviada chat-seleccion chat-imagenes chat-imagenes-enviadas nueva-imagen codex codex-desplegado codex-respuesta act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
+SCENES="inicio arrastrar arrastrado rueda-arbol rueda-chat barra-chat ancho menu-sesion menu-proyecto archivar archivada recuperada detalle-ancho detalle-cerrado renombrar campo-markdown campo-deshacer terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho chat-desplegado chat-claude chat-plan chat-pregunta chat-preguntas chat-preguntas-varias chat-preguntas-revisar chat-espera chat-otra chat-otra-enviada chat-seleccion chat-imagenes chat-imagenes-enviadas nueva-imagen codex codex-desplegado codex-respuesta act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
 
 # From the header of recetas to the upper half of titan-ssh (1440x900).
 # The pause lets the sessions arrive: before, the header is elsewhere.
@@ -138,6 +138,10 @@ describe() {
     chat-otra-enviada) echo "la misma respuesta, enviada con Enter" ;;
     chat-otra) echo "respuesta propia escrita dentro de la pregunta («otra»)" ;;
     chat-pregunta) echo "pregunta de Claude Code que llegó con su chat cerrado" ;;
+    chat-preguntas) echo "tres preguntas de Claude Code en pestañas: la primera" ;;
+    chat-preguntas-varias) echo "la segunda, de varias opciones, tras elegir en la primera" ;;
+    chat-preguntas-revisar) echo "la pestaña enviar, con una pregunta sin responder" ;;
+    chat-espera) echo "sesión que espera en el terminal una respuesta que no llegó al chat" ;;
     chat-plan) echo "chat de Claude Code con un plan que espera que llegó con su chat cerrado" ;;
     act-lista) echo "aviso [^] con una versión nueva lista (actualizar)" ;;
     act-estrecho) echo "aviso [^] con una versión lista en una ventana estrecha (1000x800)" ;;
@@ -212,8 +216,14 @@ scene_env() {
     # The hook is sent before the window has the chat open (ui).
     chat-plan) export TITAN_AGENT_SELECT="maqueta del editor"; DEMO_HOOK=plan ;;
     chat-otra-enviada) scene_env chat-otra; TITAN_AGENT_DEMO_KEYS="$TITAN_AGENT_DEMO_KEYS{enter}" ;;
-    chat-otra) scene_env chat-pregunta; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 600 388}{up 600 388}{pause 300}Arriba, en horizontal" ;;
+    chat-otra) scene_env chat-pregunta; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 600 388}{up 600 388}{pause 300}Arriba, en horizontal, pero solo en pantallas anchas: en las estrechas prefiero que se pliegue detrás de un botón y que recuerde si estaba abierta" ;;
     chat-pregunta) export TITAN_AGENT_SELECT="maqueta del editor"; DEMO_HOOK=pregunta ;;
+    chat-preguntas) export TITAN_AGENT_SELECT="maqueta del editor"; DEMO_HOOK=preguntas ;;
+    chat-preguntas-varias) scene_env chat-preguntas; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 600 342}{up 600 342}{pause 300}{down 600 400}{up 600 400}" ;;
+    chat-preguntas-revisar) scene_env chat-preguntas-varias; TITAN_AGENT_DEMO_KEYS="$TITAN_AGENT_DEMO_KEYS{pause 300}{down 704 278}{up 704 278}" ;;
+    # Its status says it waits, and no hook came: as a session that
+    # titan-agent did not launch.
+    chat-espera) export TITAN_AGENT_SELECT="maqueta del editor" ;;
     # The updater of the demo daemon is off (a build tree): the window shows
     # a fixed state of the notice instead.
     act-lista) export TITAN_AGENT_DEMO_UPDATE=ready ;;

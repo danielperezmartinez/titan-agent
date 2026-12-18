@@ -14,7 +14,7 @@ use gpui::{
     MouseMoveEvent, MouseUpEvent, ScrollHandle, SharedString, Window, div, prelude::*, px,
 };
 use serde_json::json;
-use titan_agent::chat::{ChatView, agent_field_hint, agent_status_line, can_send};
+use titan_agent::chat::{ChatView, Pick, agent_field_hint, agent_status_line, can_send};
 use titan_agent::chat_look::{Look, Row, look_rows};
 use titan_agent::composer_menu;
 use titan_agent::conversation::crumb_name;
@@ -28,7 +28,7 @@ use crate::theme::{self, color, hairline};
 
 use super::chat_blocks::{LINE, fold_line, item_block, link, working_line};
 use super::chat_menu::MenuUi;
-use super::chat_requests::{Others, menu_overlay, request_block};
+use super::chat_requests::{Others, menu_overlay, request_block, terminal_wait_block};
 use super::chat_select::Selecting;
 use super::images::{Attached, WAIT_IMAGES, kept};
 use super::rename::can_rename;
@@ -68,8 +68,10 @@ pub(super) struct ChatUi {
     /// Messages on their way to the session.
     sending: Vec<String>,
     pub menu: Option<MenuUi>,
-    /// Chosen option of each question: (request, question) → text.
-    pub(super) choices: HashMap<(String, String), String>,
+    /// What is picked in each question: (request, question) → pick.
+    pub(super) choices: HashMap<(String, String), Pick>,
+    /// The tab shown of each request of several questions.
+    pub(super) tabs: HashMap<String, usize>,
     /// The questions answered with the user's own words, and their fields.
     pub(super) others: Others,
     /// Events that came before the answer of `chat_open`, applied on it.
@@ -100,6 +102,7 @@ impl MainView {
             sending: Vec::new(),
             menu: None,
             choices: HashMap::new(),
+            tabs: HashMap::new(),
             others: Others::default(),
             early: Vec::new(),
         });
@@ -420,6 +423,7 @@ impl MainView {
         }
         let expanded = chat.expanded.clone();
         let choices = chat.choices.clone();
+        let tabs = chat.tabs.clone();
         let others: HashMap<_, _> = chat
             .others
             .iter()
@@ -464,7 +468,20 @@ impl MainView {
             .collect();
         for (n, request) in view.state.requests.iter().enumerate() {
             painter.item(&request.id, rows.len() + n);
-            blocks.push(request_block(&mut painter, request, &choices, &others, cx));
+            let tab = tabs.get(&request.id).copied().unwrap_or(0);
+            blocks.push(request_block(
+                &mut painter,
+                request,
+                &choices,
+                &others,
+                tab,
+                cx,
+            ));
+        }
+        // The session waits for something that did not come to the chat:
+        // its dialog is only in the terminal, and the queue waits for it.
+        if view.state.status == ChatStatus::Waiting && view.state.requests.is_empty() {
+            blocks.push(terminal_wait_block(!view.state.queue.is_empty(), cx));
         }
         if working {
             let seconds = view.state.since.map(|since| now_ms / 1000 - since);

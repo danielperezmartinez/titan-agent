@@ -162,6 +162,7 @@ fn questions_are_answered_by_their_text() {
     };
     assert_eq!(questions[0].id, "¿Qué color?");
     assert_eq!(questions[0].options[1].label, "Azul");
+    assert!(!questions[0].multi);
     let answers = BTreeMap::from([("¿Qué color?".to_string(), "Azul".to_string())]);
     let out = hook_output(&input, &ChatAnswer::Answers { answers })
         .unwrap()

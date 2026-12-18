@@ -5,7 +5,7 @@ Resumen: 'Que el chat ofrezca las funciones propias de cada CLI (primero, Codex)
 Decisiones: 'El usuario decide el 2026-12-16: cada CLI se reconoce «como su terminal» ([[Conversación con el aspecto de cada CLI]], propuesta hasta que la pruebe); en la primera tanda, las preguntas y la actividad completa de Codex; revisión semanal que solo informa. La hace Codex, en una sola tarea y solo si hay versiones nuevas (2026-12-17).'
 Bloqueada: []
 Fecha de creación: 2026-12-16T18:47:55+01:00
-Última modificación: 2026-12-17T14:35:00+01:00
+Última modificación: 2026-12-18T15:10:00+01:00
 ---
 
 # Paridad del chat con cada CLI y su mantenimiento
@@ -77,6 +77,35 @@ Probado el 2026-12-17 con Luna y un encargo mínimo: actualiza Codex, deja el in
 no puede escribir fuera y una segunda pasada termina sin revisar. Falta el primer
 informe real.
 
+## Preguntas de Claude Code en el chat (2026-12-18)
+
+Tres fallos que vio el usuario probando la canary, arreglados en `feat/v0.10.0`:
+
+- **Varias preguntas salían todas seguidas.** Ahora van en pestañas, como en el
+  terminal de Claude Code: una pregunta a la vez, `[x]` en las respondidas, y una
+  última pestaña «enviar» con cada respuesta (o «sin responder») y el botón.
+  Elegir una opción pasa a la siguiente pregunta.
+- **El texto largo se cortaba**, en el título, en las descripciones y en el campo
+  de «otra». Ahora salta de línea, y el campo crece hasta 8 líneas.
+- **Selección múltiple (`multiSelect`).** No se tenía en cuenta: se elegía una
+  sola opción. Ahora se marcan varias (`[x]`) y la respuesta son sus etiquetas
+  unidas por `, `, más el texto de «otra» si lo hay. En el protocolo, el campo
+  `multi` solo aparece si es cierto, así que no cambia el formato de antes.
+- **Una sesión «te necesita» con mensajes en cola y sin pregunta en el chat.** No
+  era que la cola tapara la pregunta. La sesión («portapapeles: arrastrar») la
+  había lanzado otra sesión con `claude --bg`, así que no llevaba los hooks de
+  titan-agent y su pregunta no llegó al daemon (Claude Code tampoco la escribe en
+  la transcripción hasta que se responde). Los mensajes de otras sesiones esperan
+  en la cola de Claude Code hasta que se responde el diálogo. Ahora el chat lo
+  explica en un bloque «te espera en el terminal», con el botón
+  «[t] responder en el terminal» y, si hay cola, el aviso de que llegará al
+  responder.
+
+Pendiente de decidir con el usuario: que las sesiones que no lanza titan-agent
+también manden sus preguntas al chat. Exigiría poner el hook en la configuración
+de usuario de Claude Code (`~/.claude/settings.json`), y hoy la app no toca esa
+configuración.
+
 ## Criterios de finalización
 
 - Las preguntas de Codex se responden en el chat.
@@ -98,6 +127,13 @@ informe real.
 - Sin ver con Codex real: herramientas MCP, subagentes, búsquedas web e imágenes
   (tests escritos con el esquema de la 0.178.0).
 - Pendiente: la prueba del usuario, la PR y el CI.
+
+- Preguntas de Claude Code (2026-12-18): `cargo fmt --check`, clippy y todos los
+  tests en verde; tests nuevos del modelo (`Pick`, pestañas) y de `multiSelect`.
+  Ventana con datos inventados: escenas `chat-preguntas`, `chat-preguntas-varias`,
+  `chat-preguntas-revisar`, `chat-espera` y `chat-otra` (con texto largo). Sin
+  probar con Claude Code real: que acepte la respuesta de varias opciones unida
+  por `, `.
 
 ## Resultado
 

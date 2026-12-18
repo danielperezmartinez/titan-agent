@@ -128,6 +128,7 @@ fn a_turn_that_asks_or_fails_stays_open_and_a_waiting_question_is_not_twice() {
                 question: "¿?".into(),
                 options: vec![],
                 other: true,
+                multi: false,
             }],
         },
     );

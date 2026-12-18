@@ -263,6 +263,103 @@ pub fn question_answers(
         .collect()
 }
 
+/// What the user has chosen in one question: options, and their own words
+/// while «otra» is open.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pick {
+    pub labels: Vec<String>,
+    /// `Some` while «otra» is open: what is written in it.
+    pub own: Option<String>,
+}
+
+impl Pick {
+    /// An option clicked: the only choice, or one more (one less if it was
+    /// chosen) in a question of several.
+    pub fn option(&mut self, question: &Question, label: &str) {
+        if question.multi {
+            match self.labels.iter().position(|l| l == label) {
+                Some(at) => {
+                    self.labels.remove(at);
+                }
+                None => self.labels.push(label.to_string()),
+            }
+        } else {
+            self.labels = vec![label.to_string()];
+            self.own = None;
+        }
+    }
+
+    /// «otra» clicked: it opens and is the only choice; in a question of
+    /// several it is one more, and closes if it was open. Whether it is
+    /// open now.
+    pub fn other(&mut self, question: &Question) -> bool {
+        if question.multi && self.own.is_some() {
+            self.own = None;
+            return false;
+        }
+        if !question.multi {
+            self.labels.clear();
+        }
+        self.own.get_or_insert_with(String::new);
+        true
+    }
+
+    /// Writing the same words as an option does not choose it.
+    pub fn chosen(&self, label: &str) -> bool {
+        self.labels.iter().any(|l| l == label)
+    }
+
+    /// The answer: the options in the question's order, then the user's
+    /// own words, joined by `, `; `None` if there is nothing (or only
+    /// blank words).
+    pub fn answer(&self, question: &Question) -> Option<String> {
+        let mut parts: Vec<String> = question
+            .options
+            .iter()
+            .filter(|o| self.chosen(&o.label))
+            .map(|o| o.label.clone())
+            .collect();
+        if let Some(own) = self.own.as_deref().map(str::trim)
+            && !own.is_empty()
+        {
+            parts.push(own.to_string());
+        }
+        (!parts.is_empty()).then(|| parts.join(", "))
+    }
+}
+
+/// [`question_answers`] from what is picked in each question (question id
+/// → pick).
+pub fn pick_answers(
+    questions: &[Question],
+    picks: &BTreeMap<String, Pick>,
+) -> Option<BTreeMap<String, String>> {
+    let chosen = questions
+        .iter()
+        .filter_map(|q| Some((q.id.clone(), picks.get(&q.id)?.answer(q)?)))
+        .collect();
+    question_answers(questions, &chosen)
+}
+
+/// The tab shown after a choice in tab `tab` of a request of `count`
+/// questions: the next one, and after the last the review before sending
+/// (tab `count`). As Claude Code's terminal does.
+pub fn next_tab(tab: usize, count: usize) -> usize {
+    (tab + 1).min(count)
+}
+
+/// The tab of question `n` in a request of several: `[x]` once it has an
+/// answer, and its header (or its number, without one).
+pub fn tab_label(question: &Question, n: usize, answered: bool) -> String {
+    let mark = if answered { "[x]" } else { "[ ]" };
+    let name = question.header.trim();
+    if name.is_empty() {
+        format!("{mark} pregunta {}", n + 1)
+    } else {
+        format!("{mark} {name}")
+    }
+}
+
 /// The hint of the text field: who it writes to and when it goes.
 pub fn field_hint(state: &ChatState, name: &str) -> String {
     let when = match state.status {

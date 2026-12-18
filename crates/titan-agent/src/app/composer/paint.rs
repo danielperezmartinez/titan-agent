@@ -310,7 +310,8 @@ impl Element for ComposerElement {
         let input = self.input.read(cx);
         let content = input.content.clone();
         let empty = content.text.is_empty();
-        let single = input.single;
+        // A field that wraps is laid out like one of several lines.
+        let single = input.single && !input.wrap;
         let font = window.text_style().font();
         let line_height = px(LINE_HEIGHT);
         let (laid, rows) = if empty {

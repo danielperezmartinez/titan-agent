@@ -175,6 +175,28 @@ write(os.path.join(DIR, "hook-pregunta.json"), json.dumps({
         "multiSelect": False, "options": [
             {"label": "Izquierda", "description": "como en la maqueta"},
             {"label": "Derecha", "description": "junto a la vista previa"}]}]}}, ensure_ascii=False))
+# Several questions, one of several options and one long (scenes
+# chat-preguntas*).
+write(os.path.join(DIR, "hook-preguntas.json"), json.dumps({
+    "session_id": "00000000-0000-4000-8000-0000000000d3", "cwd": WEB,
+    "hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion",
+    "tool_input": {"questions": [
+        {"question": "¿Dónde pongo la barra lateral?", "header": "Barra", "multiSelect": False,
+         "options": [{"label": "Izquierda", "description": "como en la maqueta"},
+                     {"label": "Derecha", "description": "junto a la vista previa"}]},
+        {"question": "¿Qué paneles entran en la primera versión del editor?", "header": "Paneles",
+         "multiSelect": True,
+         "options": [{"label": "Esquema", "description": "los títulos del documento, para saltar entre ellos"},
+                     {"label": "Vista previa", "description": "el resultado a la derecha mientras se escribe, "
+                      "con el mismo estilo que la página publicada y desplazándose a la vez que el texto"},
+                     {"label": "Historial", "description": "las versiones guardadas"}]},
+        {"question": "Las notas sueltas de la maqueta, las capturas viejas y los dos ficheros de estilos "
+                     "que ya no se usan siguen en la carpeta del editor: ¿los borro ahora en este mismo "
+                     "cambio o los dejo para una tarea aparte cuando el editor esté terminado?",
+         "header": "Limpieza", "multiSelect": False,
+         "options": [{"label": "Borrarlos ahora", "description": "un cambio más grande, pero la carpeta queda limpia"},
+                     {"label": "Tarea aparte", "description": "este cambio solo trae el editor"}]}]}},
+    ensure_ascii=False))
 write(os.path.join(DIR, "hook-plan.json"), json.dumps({
     "session_id": "00000000-0000-4000-8000-0000000000d3", "cwd": WEB,
     "hook_event_name": "PermissionRequest", "tool_name": "ExitPlanMode",

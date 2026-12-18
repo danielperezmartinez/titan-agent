@@ -3,9 +3,9 @@
 
 use std::collections::BTreeMap;
 
-use titan_agent::chat::{field_hint, question_answers};
+use titan_agent::chat::{Pick, field_hint, next_tab, pick_answers, question_answers, tab_label};
 use titan_agent::composer_menu::{Selection, still_open, trigger, window};
-use titan_agent_core::chat::{ChatState, ChatStatus, Question};
+use titan_agent_core::chat::{ChatState, ChatStatus, Question, QuestionOption};
 
 fn question(id: &str) -> Question {
     Question {
@@ -14,6 +14,7 @@ fn question(id: &str) -> Question {
         question: "¿?".into(),
         options: vec![],
         other: true,
+        multi: false,
     }
 }
 
@@ -61,4 +62,63 @@ fn the_field_hint_says_when_the_message_goes() {
         field_hint(&state, "sol"),
         "escribe a sol… · se enviará al acabar el turno"
     );
+}
+
+fn with_options(id: &str, multi: bool) -> Question {
+    let option = |label: &str| QuestionOption {
+        label: label.into(),
+        description: String::new(),
+    };
+    Question {
+        options: vec![option("Rojo"), option("Azul"), option("Verde")],
+        multi,
+        ..question(id)
+    }
+}
+
+#[test]
+fn one_choice_replaces_the_other_and_closes_own_words() {
+    let q = with_options("a", false);
+    let mut pick = Pick::default();
+    assert!(pick.other(&q));
+    pick.own = Some("Rojo".into());
+    assert!(!pick.chosen("Rojo"), "the same words are not the option");
+    pick.option(&q, "Azul");
+    assert_eq!(pick.own, None);
+    pick.option(&q, "Rojo");
+    assert_eq!(pick.answer(&q).as_deref(), Some("Rojo"));
+    assert!(pick.other(&q));
+    assert_eq!(pick.answer(&q), None, "«otra» open and blank");
+}
+
+#[test]
+fn several_choices_go_in_the_question_order_with_own_words_last() {
+    let q = with_options("a", true);
+    let mut pick = Pick::default();
+    pick.option(&q, "Verde");
+    pick.option(&q, "Rojo");
+    pick.option(&q, "Azul");
+    pick.option(&q, "Azul");
+    assert!(pick.other(&q));
+    pick.own = Some(" y lila ".into());
+    assert_eq!(pick.answer(&q).as_deref(), Some("Rojo, Verde, y lila"));
+    assert!(!pick.other(&q), "a second click closes «otra»");
+    assert_eq!(pick.answer(&q).as_deref(), Some("Rojo, Verde"));
+    let picks = BTreeMap::from([("a".to_string(), pick)]);
+    assert_eq!(
+        pick_answers(&[q, with_options("b", false)], &picks),
+        None,
+        "b has no answer"
+    );
+}
+
+#[test]
+fn tabs_go_forward_to_the_review_and_mark_what_is_answered() {
+    assert_eq!(next_tab(0, 3), 1);
+    assert_eq!(next_tab(2, 3), 3, "after the last, the review");
+    assert_eq!(next_tab(3, 3), 3);
+    let mut q = question("a");
+    assert_eq!(tab_label(&q, 0, true), "[x] H");
+    q.header = " ".into();
+    assert_eq!(tab_label(&q, 1, false), "[ ] pregunta 2");
 }

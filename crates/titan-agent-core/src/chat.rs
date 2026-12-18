@@ -201,6 +201,11 @@ pub struct Question {
     pub options: Vec<QuestionOption>,
     /// Whether a free answer («otra») is allowed.
     pub other: bool,
+    /// Several options may be chosen (Claude Code's `multiSelect`); the
+    /// answer is their labels, joined by `, `. Absent on the wire when
+    /// false, as before 0.10.0.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub multi: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

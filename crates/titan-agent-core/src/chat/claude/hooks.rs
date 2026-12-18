@@ -67,6 +67,10 @@ pub fn hook_request(input: &Value) -> Option<(String, RequestKind)> {
                             })
                             .collect(),
                         other: true,
+                        multi: q
+                            .get("multiSelect")
+                            .and_then(Value::as_bool)
+                            .unwrap_or(false),
                     }
                 })
                 .collect(),

@@ -160,6 +160,7 @@ fn async_questions(item: &Value) -> Option<Vec<Question>> {
                 .collect(),
             // Codex always takes the user's own words.
             other: true,
+            multi: false,
         })
         .collect();
     (!questions.is_empty()).then_some(questions)
@@ -617,6 +618,7 @@ impl CodexChat {
                             })
                             .collect(),
                         other: q.get("isOther").and_then(Value::as_bool).unwrap_or(false),
+                        multi: false,
                     })
                     .collect(),
             },

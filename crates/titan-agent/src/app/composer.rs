@@ -12,7 +12,7 @@
 //! completes or rewrites it.
 
 use titan_agent::composer::{
-    ComposerText, EditKey, Effect, MIN_ROWS, edit_key, normalize_paste, rows_shown,
+    ComposerText, EditKey, Effect, MAX_ROWS, MIN_ROWS, edit_key, normalize_paste, rows_shown,
 };
 use titan_agent::undo::History;
 
@@ -68,6 +68,9 @@ pub struct Composer {
     history: History,
     /// One line only (a name): Enter accepts it and Escape leaves it.
     single: bool,
+    /// A field of one line whose text wraps (and grows) instead of
+    /// scrolling sideways: a long answer is read whole.
+    wrap: bool,
     placeholder: SharedString,
     lines: Vec<LaidLine>,
     /// Content origin on screen (bounds origin minus the scroll).
@@ -99,6 +102,7 @@ impl Composer {
             settled: ComposerText::default(),
             history: History::default(),
             single: false,
+            wrap: false,
             placeholder: placeholder.to_string().into(),
             lines: Vec::new(),
             origin: Point::default(),
@@ -121,6 +125,15 @@ impl Composer {
         field.set_text(text);
         field.content.select_all();
         field.settled = field.content.clone();
+        field
+    }
+
+    /// An empty field of one line whose text wraps, with `placeholder`.
+    pub fn wrapping_line(placeholder: &str, cx: &mut Context<Self>) -> Composer {
+        let mut field = Composer::single_line("", cx);
+        field.wrap = true;
+        field.visual_lines = 1;
+        field.set_placeholder(placeholder);
         field
     }
 
@@ -472,7 +485,9 @@ impl Composer {
     }
 
     fn rows(&self) -> usize {
-        if self.single {
+        if self.single && self.wrap {
+            self.visual_lines.clamp(1, MAX_ROWS)
+        } else if self.single {
             1
         } else {
             rows_shown(self.visual_lines)

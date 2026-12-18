@@ -239,6 +239,7 @@ fn several_answers_go_with_their_questions() {
         question: text.into(),
         options: vec![],
         other: true,
+        multi: false,
     };
     let questions = [question("0", "¿A?"), question("1", "¿B?")];
     let mut answers = BTreeMap::from([("0".to_string(), "sí".to_string())]);
