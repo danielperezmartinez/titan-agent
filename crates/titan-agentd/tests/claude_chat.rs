@@ -541,3 +541,117 @@ fn images_are_kept_and_go_mentioned_in_the_message() {
         "{call}"
     );
 }
+
+#[test]
+fn the_same_dialog_through_two_hooks_is_one_request_with_one_answer() {
+    let c = start();
+    let mut client = c.fake.connect();
+    open(&mut client);
+    let input = permission("Bash", json!({"command": "rm b.txt"}));
+    // The session's own hook and the one of the user's settings.
+    let mut own = hook(&c.fake, input.clone());
+    let request = client.event("chat_request");
+    let mut global = hook(&c.fake, input);
+    std::thread::sleep(Duration::from_millis(300));
+    let snapshot = open(&mut client);
+    assert_eq!(snapshot["state"]["requests"].as_array().unwrap().len(), 1);
+    let id = request["request"]["id"].clone();
+    client.request(
+        "chat_answer",
+        json!({"session": format!("cl:{ID}"), "request": id, "answer": {"kind": "deny"}}),
+    );
+    for reader in [&mut own, &mut global] {
+        assert_eq!(
+            hook_answer(reader)["hookSpecificOutput"]["decision"]["behavior"],
+            "deny"
+        );
+    }
+}
+
+#[test]
+fn a_session_launched_by_another_hangs_from_it() {
+    let c = start();
+    let project = c.fake.root.join("project");
+    let sessions = json!([
+        {"id": "aaaa0001", "pid": 1, "sessionId": "mother-1", "cwd": project,
+         "kind": "background", "name": "madre", "status": "idle"},
+        {"id": "bbbb0002", "pid": 2, "sessionId": "child-2", "cwd": project,
+         "kind": "background", "name": "hija", "status": "busy"}]);
+    let next = c.fake.root.join("agents.next");
+    fs::write(&next, sessions.to_string()).unwrap();
+    fs::rename(&next, c.fake.root.join("agents.json")).unwrap();
+    let daemon = c.fake.root.join(".claude/daemon");
+    fs::create_dir_all(&daemon).unwrap();
+    fs::write(
+        daemon.join("roster.json"),
+        json!({"proto": 1, "workers": {
+            "bbbb0002": {"sessionId": "child-2", "rvAuth": "fixture-key",
+                "dispatch": {"env": {"CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS": "mother-1"}}},
+            "aaaa0001": {"sessionId": "mother-1",
+                "dispatch": {"env": {"CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS": ","}}}}})
+        .to_string(),
+    )
+    .unwrap();
+    let mut client = c.fake.connect();
+    client.request("subscribe", json!(null));
+    let deadline = Instant::now() + WAIT;
+    loop {
+        let event = client.event("sessions");
+        let list = event["sessions"].as_array().unwrap();
+        let parent = |key: &str| {
+            list.iter()
+                .find(|s| s["key"] == key)
+                .map(|s| s["parent"].clone())
+        };
+        if parent("cl:child-2") == Some(json!("cl:mother-1")) {
+            assert_eq!(parent("cl:mother-1"), Some(Value::Null));
+            break;
+        }
+        assert!(Instant::now() < deadline, "{event}");
+    }
+}
+
+#[test]
+fn the_hook_for_every_session_goes_into_the_settings_and_out_again() {
+    let c = start();
+    let path = c.fake.root.join(".claude/settings.json");
+    fs::write(
+        &path,
+        json!({"model": "opus", "hooks": {"Stop": [{"hooks": [
+            {"type": "command", "command": "notify"}]}]}})
+        .to_string(),
+    )
+    .unwrap();
+    let mut client = c.fake.connect();
+    let state = |answer: Value| answer["result"]["state"].clone();
+    assert_eq!(state(client.request("claude_hook", json!({}))), "off");
+    assert_eq!(
+        state(client.request("claude_hook", json!({"enable": true}))),
+        "ours"
+    );
+    let text = fs::read_to_string(&path).unwrap();
+    assert!(
+        text.find("model") < text.find("hooks"),
+        "the order stays: {text}"
+    );
+    let settings: Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(settings["model"], "opus");
+    assert_eq!(
+        settings["hooks"]["Stop"][0]["hooks"][0]["command"],
+        "notify"
+    );
+    let command = settings["hooks"]["PermissionRequest"][0]["hooks"][0]["command"]
+        .as_str()
+        .unwrap();
+    assert!(command.contains("titan-agentd") && command.contains(" hook --socket "));
+    assert_eq!(
+        state(client.request("claude_hook", json!({"enable": false}))),
+        "off"
+    );
+    let settings: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(
+        settings,
+        json!({"model": "opus", "hooks": {"Stop": [{"hooks": [
+            {"type": "command", "command": "notify"}]}]}})
+    );
+}

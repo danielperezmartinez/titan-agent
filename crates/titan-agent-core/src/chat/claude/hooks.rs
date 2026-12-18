@@ -1,6 +1,7 @@
 //! Claude Code's hooks as chat requests (docs/Decisiones/ADR-0012 §3), the
 //! hook output for each answer of the user, the `--settings` that puts the
-//! hooks on a session, and the `/` menu. Pure.
+//! hooks on a session, the user's settings with the hook for every session
+//! (ADR-0024), and the `/` menu. Pure.
 //!
 //! All of them come by `PermissionRequest`, which runs while Claude Code
 //! shows its dialog (ADR-0020):
@@ -15,6 +16,7 @@
 
 use std::collections::BTreeMap;
 
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::super::{
@@ -167,6 +169,102 @@ pub fn hook_settings(command: &str) -> String {
         "PermissionRequest": [{"matcher": "*", "hooks": hook}],
     }})
     .to_string()
+}
+
+/// Whether the user's Claude Code settings carry titan-agent's hook for
+/// every session (ADR-0024).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum GlobalHook {
+    /// Not there.
+    Off,
+    /// There, with this daemon's command.
+    Ours,
+    /// There, with another titan-agent's (the stable app or the canary).
+    Other,
+}
+
+/// Whether `command` (a hook's) is titan-agent's.
+fn is_titan_hook(command: &str) -> bool {
+    command.contains("titan-agentd") && command.contains(" hook --socket ")
+}
+
+/// The commands of the `PermissionRequest` hooks in Claude Code's settings.
+fn permission_commands(settings: &Value) -> impl Iterator<Item = &str> {
+    settings
+        .pointer("/hooks/PermissionRequest")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(|group| group.get("hooks").and_then(Value::as_array))
+        .flatten()
+        .filter_map(|hook| hook.get("command").and_then(Value::as_str))
+}
+
+/// [`GlobalHook`] of the settings for this daemon's hook `command`.
+pub fn global_hook(settings: &Value, command: &str) -> GlobalHook {
+    let mut state = GlobalHook::Off;
+    for found in permission_commands(settings).filter(|c| is_titan_hook(c)) {
+        if found == command {
+            return GlobalHook::Ours;
+        }
+        state = GlobalHook::Other;
+    }
+    state
+}
+
+/// The settings with titan-agent's hook for every session: every
+/// titan-agent hook taken out (another app's too: only one answers), then
+/// `command`'s added if it is `Some`. Everything else stays as it was; a
+/// group, a list or `hooks` left empty goes away.
+pub fn with_global_hook(mut settings: Value, command: Option<&str>) -> Result<Value, String> {
+    let root = settings
+        .as_object_mut()
+        .ok_or("los ajustes de Claude Code no son un objeto JSON")?;
+    if let Some(hooks) = root.get_mut("hooks").and_then(Value::as_object_mut) {
+        if let Some(groups) = hooks
+            .get_mut("PermissionRequest")
+            .and_then(Value::as_array_mut)
+        {
+            for group in groups.iter_mut() {
+                if let Some(list) = group.get_mut("hooks").and_then(Value::as_array_mut) {
+                    list.retain(|hook| {
+                        !hook
+                            .get("command")
+                            .and_then(Value::as_str)
+                            .is_some_and(is_titan_hook)
+                    });
+                }
+            }
+            groups.retain(|group| {
+                group
+                    .get("hooks")
+                    .and_then(Value::as_array)
+                    .is_none_or(|list| !list.is_empty())
+            });
+            if groups.is_empty() {
+                hooks.remove("PermissionRequest");
+            }
+        }
+        if hooks.is_empty() {
+            root.remove("hooks");
+        }
+    }
+    if let Some(command) = command {
+        let hooks = root
+            .entry("hooks")
+            .or_insert_with(|| json!({}))
+            .as_object_mut()
+            .ok_or("`hooks` no es un objeto en los ajustes de Claude Code")?;
+        let groups = hooks
+            .entry("PermissionRequest")
+            .or_insert_with(|| json!([]))
+            .as_array_mut()
+            .ok_or("`hooks.PermissionRequest` no es una lista en los ajustes de Claude Code")?;
+        groups.push(json!({"matcher": "*", "hooks": [
+            {"type": "command", "command": command, "timeout": HOOK_TIMEOUT_S}]}));
+    }
+    Ok(settings)
 }
 
 /// Claude Code's own commands: they open the terminal with the command

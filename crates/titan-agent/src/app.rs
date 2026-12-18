@@ -26,6 +26,7 @@ use gpui::{
 use titan_agent::composer::Drafts;
 use titan_agent::conversation::{SessionBody, default_body};
 use titan_agent_core::archive::ArchivedSession;
+use titan_agent_core::chat::claude::hooks::GlobalHook;
 use titan_agent_core::launch::LaunchDefaults;
 use titan_agent_core::monitor::TaskId;
 use titan_agent_core::protocol::{ProjectInfo, SourceStatus, TeamTask, TerminalRef};
@@ -157,6 +158,9 @@ pub struct MainView {
     demo_body: bool,
     /// The `--settings` of the Claude Code hooks, from the daemon's `hello`.
     claude_settings: Option<String>,
+    /// titan-agent's hook in the user's Claude Code settings (ADR-0024),
+    /// or why it could not be read or changed.
+    claude_hook: Option<Result<GlobalHook, String>>,
     /// The field gave up the focus (Escape): the window keeps it.
     blur_composer: bool,
     /// Real session of each launch, from the last snapshot (it can arrive
@@ -391,6 +395,7 @@ impl MainView {
             project_body: ProjectBody::Summary,
             demo_body,
             claude_settings: None,
+            claude_hook: None,
             task_menu,
             blur_composer: false,
             resolved: HashMap::new(),

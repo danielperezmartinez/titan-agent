@@ -317,7 +317,7 @@ impl Hub {
         {
             let mut state = self.lock();
             state.clients.remove(&id);
-            state.hooks.retain(|w| !w.is_of(id));
+            state.hooks.retain_mut(|w| w.forget(id));
             for terminal in state.terminals.values_mut() {
                 terminal.viewers.remove(&id);
             }
@@ -555,6 +555,7 @@ impl Hub {
                 self.image_request(client, id, request);
             }
             Request::Hook { input } => self.hook(client, id, input),
+            Request::ClaudeHook { enable } => self.claude_hook(client, id, enable),
             Request::ProjectRemove { root } => {
                 let mut state = self.lock();
                 let answer = state.projects.remove(&root);

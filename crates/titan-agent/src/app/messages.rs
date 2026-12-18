@@ -5,7 +5,7 @@ use gpui::{App, Context, Entity};
 use titan_agent::conversation::settle;
 use titan_agent_core::monitor::directors;
 use titan_agent_core::protocol::{
-    AttachResult, Event, LaunchResult, ServerMessage, UpdateState, decode_bytes,
+    AttachResult, ClaudeHookResult, Event, LaunchResult, ServerMessage, UpdateState, decode_bytes,
 };
 
 use crate::terminal::TerminalView;
@@ -48,6 +48,8 @@ pub(super) enum Pending {
     Restore(String),
     /// An order from a context menu of the tree: an error is shown there.
     TreeOpen,
+    /// `claude_hook`: the state of the hook in the user's settings.
+    ClaudeHook,
 }
 
 impl MainView {
@@ -60,6 +62,7 @@ impl MainView {
                 {
                     self.claude_settings = hello.claude_settings;
                     self.update_hello(hello.daemon, cx);
+                    self.claude_hook_send(None);
                 }
             }
             ServerMessage::Result { id, result } => match self.pending.remove(&id) {
@@ -101,6 +104,13 @@ impl MainView {
                 Some(Pending::Archive(key)) => self.archived(&key, None),
                 Some(Pending::Restore(key)) => self.restored(&key, None),
                 Some(Pending::TreeOpen) => self.tree_refused = None,
+                Some(Pending::ClaudeHook) => {
+                    self.claude_hook = Some(
+                        serde_json::from_value::<ClaudeHookResult>(result)
+                            .map(|answer| answer.state)
+                            .map_err(|e| e.to_string()),
+                    );
+                }
                 Some(Pending::Open) | None => {}
             },
             ServerMessage::Error { id, error } => {
@@ -136,6 +146,7 @@ impl MainView {
                     Some(Pending::Archive(key)) => self.archived(&key, Some(error.message)),
                     Some(Pending::Restore(key)) => self.restored(&key, Some(error.message)),
                     Some(Pending::TreeOpen) => self.tree_refused = Some(error.message),
+                    Some(Pending::ClaudeHook) => self.claude_hook = Some(Err(error.message)),
                     // Sessions started working since the status: ask.
                     Some(Pending::UpdateApply) if error.code == "confirm_needed" => {
                         self.update.confirm = true;

@@ -5,7 +5,7 @@ Resumen: 'Que el chat ofrezca las funciones propias de cada CLI (primero, Codex)
 Decisiones: 'El usuario decide el 2026-12-16: cada CLI se reconoce «como su terminal» ([[Conversación con el aspecto de cada CLI]], propuesta hasta que la pruebe); en la primera tanda, las preguntas y la actividad completa de Codex; revisión semanal que solo informa. La hace Codex, en una sola tarea y solo si hay versiones nuevas (2026-12-17).'
 Bloqueada: []
 Fecha de creación: 2026-12-16T18:47:55+01:00
-Última modificación: 2026-12-18T15:10:00+01:00
+Última modificación: 2026-12-18T15:40:00+01:00
 ---
 
 # Paridad del chat con cada CLI y su mantenimiento
@@ -101,10 +101,17 @@ Tres fallos que vio el usuario probando la canary, arreglados en `feat/v0.10.0`:
   «[t] responder en el terminal» y, si hay cola, el aviso de que llegará al
   responder.
 
-Pendiente de decidir con el usuario: que las sesiones que no lanza titan-agent
-también manden sus preguntas al chat. Exigiría poner el hook en la configuración
-de usuario de Claude Code (`~/.claude/settings.json`), y hoy la app no toca esa
-configuración.
+El usuario decide el mismo día (2026-12-18, ver
+[[Decisiones/ADR-0024 Sesiones que lanza otra sesión de Claude Code|ADR-0024]]):
+
+- **Hook para todas las sesiones, opcional.** «Recibir en el chat las preguntas de
+  todas las sesiones», en la configuración, pone o quita el hook de titan-agent en
+  `~/.claude/settings.json` sin tocar lo demás.
+- **Árbol de sesiones lanzadas por otra**, como en Claude Code desktop y con el
+  aspecto de los equipos. La sesión madre se lee solo de
+  `~/.claude/daemon/roster.json`. Con los datos reales de ese día salen bien las
+  cuatro sesiones «portapapeles» colgando de «Soporte de imágenes en el
+  portapapeles».
 
 ## Criterios de finalización
 
@@ -134,6 +141,12 @@ configuración.
   `chat-preguntas-revisar`, `chat-espera` y `chat-otra` (con texto largo). Sin
   probar con Claude Code real: que acepte la respuesta de varias opciones unida
   por `, `.
+- ADR-0024 (2026-12-18): fmt, clippy y todos los tests en verde; tests nuevos de
+  la lectura del registro, del hook global (poner, quitar, sin tocar lo demás y
+  conservando el orden) y de una pregunta que llega por dos hooks. Ventana con
+  datos inventados: escenas `inicio` (una sesión de Claude Code colgando de otra),
+  `ajustes` y `ajustes-hook`. Sin probar con Claude Code real: el hook global y una
+  sesión nieta.
 
 ## Resultado
 

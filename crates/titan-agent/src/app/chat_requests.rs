@@ -625,7 +625,8 @@ pub(super) fn terminal_wait_block(queued: bool, cx: &mut Context<MainView>) -> A
         cx.notify();
     }));
     let mut why = "Tiene abierta una pregunta o un permiso que no ha llegado al chat: \
-                   solo llegan los de las sesiones que lanza titan-agent."
+                   solo llegan los de las sesiones que lanza titan-agent, o los de todas si \
+                   lo activas en Configuración ([*])."
         .to_string();
     if queued {
         why.push_str(" Los mensajes en cola le llegarán cuando respondas.");

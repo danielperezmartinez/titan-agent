@@ -3,7 +3,9 @@
 use std::rc::Rc;
 
 use gpui::{Context, Div, FontWeight, div, prelude::*, px};
+use titan_agent_core::chat::claude::hooks::GlobalHook;
 use titan_agent_core::launch::{efforts, models, permissions};
+use titan_agent_core::protocol::Request;
 use titan_agent_core::session::AgentCli;
 
 use crate::theme::{self, color, hairline};
@@ -12,6 +14,7 @@ use super::MainView;
 use super::menu::{
     Menu, MenuItem, Pick, chip, menu_list, permission_title, plain_item, with_current,
 };
+use super::messages::Pending;
 
 impl MainView {
     pub(super) fn set_default(&mut self, agent: AgentCli, menu: Menu, value: &str) {
@@ -237,15 +240,33 @@ impl MainView {
             )
     }
 
-    /// The hooks of the Claude Code chat (ADR-0012 §3) for the user's own
-    /// settings: the sessions launched here carry them, the others only if
-    /// the user adds this. The app never edits Claude Code's settings.
+    /// Asks the daemon for titan-agent's hook in the user's Claude Code
+    /// settings, or to put it in or take it out (ADR-0024).
+    pub(super) fn claude_hook_send(&mut self, enable: Option<bool>) {
+        let id = self.client.request(Request::ClaudeHook { enable });
+        self.pending.insert(id, Pending::ClaudeHook);
+    }
+
+    /// The hook of the Claude Code chat (ADR-0012 §3) for every session:
+    /// the ones launched here carry it, the others only with this on
+    /// (ADR-0024).
     fn hooks_card(&self, cx: &mut Context<Self>) -> Option<Div> {
-        let settings = self.claude_settings.as_deref()?;
-        let pretty = serde_json::from_str::<serde_json::Value>(settings)
-            .and_then(|v| serde_json::to_string_pretty(&v))
-            .unwrap_or_else(|_| settings.to_string());
-        let copied = pretty.clone();
+        let state = self.claude_hook.clone()?;
+        let on = state == Ok(GlobalHook::Ours);
+        let line = match &state {
+            Ok(GlobalHook::Ours) => "[x] recibir en el chat las preguntas de todas las sesiones",
+            _ => "[ ] recibir en el chat las preguntas de todas las sesiones",
+        };
+        let note = match &state {
+            Ok(GlobalHook::Other) => Some((
+                "Lo tiene puesto la otra instalación (estable o canary): activarlo aquí se lo \
+                 quita, porque solo responde una."
+                    .to_string(),
+                theme::WARNING,
+            )),
+            Err(error) => Some((error.clone(), theme::DANGER)),
+            _ => None,
+        };
         Some(
             div()
                 .flex()
@@ -258,53 +279,38 @@ impl MainView {
                 .bg(color(theme::CANVAS))
                 .child(
                     div()
-                        .flex()
-                        .child(
-                            div()
-                                .flex_grow_1()
-                                .text_size(px(12.))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(color(theme::INK))
-                                .child("CHAT DE CLAUDE CODE · HOOKS"),
-                        )
-                        .child(
-                            div()
-                                .id("hooks-copy")
-                                .text_size(px(12.))
-                                .text_color(color(theme::ACCENT))
-                                .cursor_pointer()
-                                .child("[c] copiar")
-                                .on_click(cx.listener(move |_, _: &gpui::ClickEvent, _, cx| {
-                                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(
-                                        copied.clone(),
-                                    ));
-                                })),
-                        ),
+                        .text_size(px(12.))
+                        .font_weight(FontWeight::BOLD)
+                        .text_color(color(theme::INK))
+                        .child("CHAT DE CLAUDE CODE · PERMISOS, PREGUNTAS Y PLANES"),
+                )
+                .child(
+                    div()
+                        .id("claude-hook")
+                        .text_size(px(12.))
+                        .text_color(color(if on { theme::ACCENT } else { theme::INK }))
+                        .cursor_pointer()
+                        .child(line)
+                        .on_click(cx.listener(move |this, _: &gpui::ClickEvent, _, cx| {
+                            this.claude_hook_send(Some(!on));
+                            cx.notify();
+                        })),
                 )
                 .child(
                     div()
                         .text_size(px(12.))
                         .text_color(color(theme::MUTE))
                         .child(
-                            "Las sesiones que lanzas desde aquí los llevan. Para responder desde \
-                             el chat a los permisos, preguntas y planes de las que lanzas fuera, \
-                             añade esto a tus ajustes de Claude Code (~/.claude/settings.json). \
-                             titan-agent no los edita nunca.",
+                            "Las sesiones que lanzas desde aquí ya los mandan al chat. Con esto, \
+                             también las demás: las que lanza otra sesión y las de otros \
+                             terminales. Añade el hook de titan-agent a tus ajustes de Claude \
+                             Code (~/.claude/settings.json) sin tocar lo demás. Si titan-agent \
+                             no está abierto, Claude Code pregunta en su terminal como siempre.",
                         ),
                 )
-                .child(
-                    div()
-                        .px(px(10.))
-                        .py(px(6.))
-                        .bg(color(theme::TERMINAL_BG))
-                        .border_1()
-                        .border_color(hairline())
-                        .text_size(px(11.))
-                        .text_color(color(theme::BODY))
-                        .children(pretty.lines().map(|line| {
-                            div().whitespace_nowrap().child(line.replace(' ', "\u{a0}"))
-                        })),
-                ),
+                .children(note.map(|(text, tone)| {
+                    div().text_size(px(12.)).text_color(color(tone)).child(text)
+                })),
         )
     }
 }

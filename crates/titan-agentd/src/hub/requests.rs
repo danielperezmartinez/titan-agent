@@ -51,6 +51,7 @@ pub fn describe(request: &Request) -> Option<String> {
         Request::ChatSend { session, .. } => format!("chat_send {session}"),
         Request::ImageAdd { data } => format!("image_add ({} bytes en base64)", data.len()),
         Request::ImageGet { name } => format!("image_get {name}"),
+        Request::ClaudeHook { enable } => format!("claude_hook (enable {enable:?})"),
         Request::ChatUnqueue { session, .. } => format!("chat_unqueue {session}"),
         Request::ChatInterrupt { session } => format!("chat_interrupt {session}"),
         Request::ChatAnswer {

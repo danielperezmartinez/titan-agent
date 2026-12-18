@@ -215,6 +215,21 @@ pub enum Request {
     /// the chat, or at once with no output when the session's chat is not
     /// open.
     Hook { input: serde_json::Value },
+    /// titan-agent's hook in the user's Claude Code settings, for every
+    /// session (ADR-0024): read it (`enable` absent) or put it in or take
+    /// it out. Answered with [`ClaudeHookResult`]; errors `unsupported` (no
+    /// hook command, or no home) and `config_error` (the settings cannot
+    /// be read or written; they are left as they were).
+    ClaudeHook {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enable: Option<bool>,
+    },
+}
+
+/// Answer of `claude_hook`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ClaudeHookResult {
+    pub state: crate::chat::claude::hooks::GlobalHook,
 }
 
 /// Answer of `hook`: what the hook prints; `None`, no decision.

@@ -1,5 +1,7 @@
 //! Claude Code sessions, from `claude agents --json` and, for the model shown
-//! in the agent pill and the facts of the detail panel, the tail of each session's local transcript. Nothing
+//! in the agent pill and the facts of the detail panel, the tail of each
+//! session's local transcript. Who launched each one comes from the roster
+//! of Claude Code's daemon, of which only that is read (ADR-0024). Nothing
 //! else under `~/.claude` is read (no credentials, ADR-0001).
 
 use std::collections::HashMap;
@@ -10,7 +12,7 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 use titan_agent_core::discovery::{
-    claude_project_dir, last_model_in_transcript, parse_claude_agents,
+    claude_parents, claude_project_dir, last_model_in_transcript, parse_claude_agents,
 };
 use titan_agent_core::facts::{TranscriptFacts, transcript_facts};
 use titan_agent_core::session::Session;
@@ -21,6 +23,10 @@ const TRANSCRIPT_TAIL: u64 = 256 * 1024;
 pub struct ClaudeSource {
     command: String,
     projects_dir: Option<PathBuf>,
+    roster: Option<PathBuf>,
+    /// Session id → the one that launched it. Kept once seen: the roster
+    /// lists only the sessions that run.
+    parents: HashMap<String, String>,
     /// Facts per transcript, refreshed when the file changes.
     facts: HashMap<PathBuf, (SystemTime, TranscriptFacts)>,
 }
@@ -29,7 +35,11 @@ impl ClaudeSource {
     pub fn new(command: String, home: Option<PathBuf>) -> ClaudeSource {
         ClaudeSource {
             command,
-            projects_dir: home.map(|home| home.join(".claude").join("projects")),
+            projects_dir: home
+                .as_ref()
+                .map(|home| home.join(".claude").join("projects")),
+            roster: home.map(|home| home.join(".claude").join("daemon").join("roster.json")),
+            parents: HashMap::new(),
             facts: HashMap::new(),
         }
     }
@@ -40,10 +50,20 @@ impl ClaudeSource {
             Duration::from_secs(15),
         )?;
         let mut sessions = parse_claude_agents(&output)?;
+        if let Some(text) = self
+            .roster
+            .as_ref()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+        {
+            self.parents.extend(claude_parents(&text));
+        }
         for session in &mut sessions {
             let Some(full_id) = session.key.strip_prefix("cl:") else {
                 continue;
             };
+            if let Some(parent) = self.parents.get(full_id) {
+                session.parent = Some(format!("cl:{parent}"));
+            }
             if let Some(dir) = &self.projects_dir {
                 let path = transcript(dir, &session.cwd, full_id);
                 let facts = self.facts(&path);

@@ -311,3 +311,32 @@ fn the_images_of_a_message_come_out_of_its_text() {
     // The same text without the image is another message.
     assert_eq!((chat.prompts(&sent), chat.prompts("mira esto")), (2, 0));
 }
+
+#[test]
+fn the_hook_for_every_session_replaces_any_other_titan_agent_hook() {
+    use titan_agent_core::chat::claude::hooks::{GlobalHook, global_hook, with_global_hook};
+    let ours = "'/opt/canary/current/bin/titan-agentd' hook --socket '/run/canary.sock'";
+    let other = "'/opt/stable/current/bin/titan-agentd' hook --socket '/run/stable.sock'";
+    let settings = json!({"hooks": {"PermissionRequest": [
+        {"matcher": "Bash", "hooks": [{"type": "command", "command": "guard"},
+                                      {"type": "command", "command": other}]}]}});
+    assert_eq!(global_hook(&settings, ours), GlobalHook::Other);
+    let on = with_global_hook(settings.clone(), Some(ours)).unwrap();
+    assert_eq!(global_hook(&on, ours), GlobalHook::Ours);
+    let groups = on["hooks"]["PermissionRequest"].as_array().unwrap();
+    assert_eq!(groups.len(), 2);
+    assert_eq!(
+        groups[0]["hooks"],
+        json!([{"type": "command", "command": "guard"}])
+    );
+    assert_eq!(groups[1]["matcher"], "*");
+    let off = with_global_hook(on, None).unwrap();
+    assert_eq!(global_hook(&off, ours), GlobalHook::Off);
+    assert_eq!(
+        off,
+        json!({"hooks": {"PermissionRequest": [{"matcher": "Bash", "hooks": [
+            {"type": "command", "command": "guard"}]}]}})
+    );
+    assert_eq!(with_global_hook(json!({}), None).unwrap(), json!({}));
+    assert!(with_global_hook(json!([1]), Some(ours)).is_err());
+}

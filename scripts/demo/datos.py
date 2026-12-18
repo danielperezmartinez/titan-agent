@@ -166,6 +166,15 @@ for short, sid, cwd, kind, status, state, name, ago, model in CLAUDE:
     mode = cl({"type": "permission-mode", "permissionMode": "auto"})
     write(transcript, "\n".join(cl_conversation(sid, model) + [mode]) + "\n")
 write(os.path.join(DIR, "agents.json"), json.dumps(agents))
+# The roster of Claude Code's daemon: «sincronizar hosts» was launched by
+# «sftp renombrar» and hangs from it in the tree (ADR-0024). Invented keys.
+write(os.path.join(HOME, ".claude", "daemon", "roster.json"), json.dumps({"proto": 1, "workers": {
+    "5yncd1r3": {"sessionId": "00000000-0000-4000-8000-0000000000d4", "rvAuth": "demo",
+                 "dispatch": {"env": {"CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS":
+                                      "00000000-0000-4000-8000-0000000000d1"}}},
+    "d1r3c70r": {"sessionId": "00000000-0000-4000-8000-0000000000d1",
+                 "dispatch": {"env": {"CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS": ","}}}}}))
+
 # The inputs of Claude Code's hook: a plan and a question (scenes chat-plan and
 # chat-pregunta).
 write(os.path.join(DIR, "hook-pregunta.json"), json.dumps({

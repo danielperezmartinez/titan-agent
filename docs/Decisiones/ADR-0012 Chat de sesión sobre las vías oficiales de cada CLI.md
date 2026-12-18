@@ -8,7 +8,7 @@ Consecuencias: Desaparece el «active writer» con titan-team solo si titan-team
 Reemplaza: []
 Reemplazada por: []
 Fecha de creación: 2026-11-17T23:15:00+01:00
-Última modificación: 2026-12-17T09:20:00+01:00
+Última modificación: 2026-12-18T15:40:00+01:00
 ---
 
 # ADR-0012 · Chat de sesión sobre las vías oficiales de cada CLI
@@ -241,7 +241,10 @@ equipo, y el mismo protocolo del daemon lo llevará a titan-ssh.
     (ADR-0002);
   - para las lanzadas fuera, la configuración de la app muestra el
     fragmento de hooks para que el usuario lo añada a sus ajustes si
-    quiere. **La app no edita nunca los ajustes de Claude Code.**
+    quiere. **La app no edita nunca los ajustes de Claude Code.** (Desde la
+    0.10.0, la configuración puede poner el hook en ellos si el usuario lo
+    activa:
+    [[ADR-0024 Sesiones que lanza otra sesión de Claude Code|ADR-0024]].)
 - **Comandos `/`**:
   - las **skills** (de las carpetas de skills del proyecto y del usuario)
     se envían como mensaje con su nombre al principio, sin barra;

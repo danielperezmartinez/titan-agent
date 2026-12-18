@@ -81,6 +81,53 @@ fn claude_session(entry: &Value) -> Option<Session> {
     })
 }
 
+/// Who launched each live background session of Claude Code (ADR-0024):
+/// session id → id of the session that launched it, from the roster of
+/// Claude Code's own daemon (`~/.claude/daemon/roster.json`, not
+/// documented). Only these two fields are read: the rest of the file (its
+/// sockets' keys among them) is skipped while parsing and never kept. A
+/// format it does not know gives no links, never an error.
+pub fn claude_parents(roster: &str) -> HashMap<String, String> {
+    #[derive(serde::Deserialize)]
+    struct Roster {
+        #[serde(default)]
+        workers: HashMap<String, Worker>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Worker {
+        #[serde(rename = "sessionId")]
+        session: Option<String>,
+        dispatch: Option<Dispatch>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Dispatch {
+        env: Option<Env>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Env {
+        #[serde(rename = "CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS")]
+        launched_by: Option<String>,
+    }
+    let Ok(roster) = serde_json::from_str::<Roster>(roster) else {
+        return HashMap::new();
+    };
+    roster
+        .workers
+        .into_values()
+        .filter_map(|worker| {
+            let session = worker.session?;
+            let ids = worker.dispatch?.env?.launched_by?;
+            // A comma-separated list (`,` when nobody launched it). Only
+            // one id has been seen; with several, the last is taken.
+            let parent = ids
+                .split(',')
+                .map(str::trim)
+                .rfind(|id| !id.is_empty() && *id != session)?;
+            Some((session, parent.to_string()))
+        })
+        .collect()
+}
+
 /// Maps Claude Code's `status` and `state` to a [`SessionState`].
 pub fn claude_state(status: Option<&str>, state: Option<&str>) -> SessionState {
     match state {
@@ -280,8 +327,8 @@ fn first_words(text: &str, count: usize) -> String {
 ///    the live Claude Code session whose working folder is `<folder>`: that is
 ///    where the team tool (`titan-team`) creates its task worktrees.
 ///
-/// Claude Code does not report who launched a session, so Claude sessions are
-/// never nested.
+/// 3. A Claude Code session hangs from the one that launched it, when its
+///    daemon says so ([`claude_parents`], set by the daemon before this).
 pub fn link_sessions(mut sessions: Vec<Session>) -> Vec<Session> {
     let mut seen = HashSet::new();
     sessions.retain(|session| seen.insert(session.key.clone()));
@@ -319,8 +366,15 @@ pub fn link_sessions(mut sessions: Vec<Session>) -> Vec<Session> {
     let parents: HashSet<String> = sessions.iter().filter_map(|s| s.parent.clone()).collect();
     for session in &mut sessions {
         if session.role.is_none() {
+            let by_claude = session.agent == AgentCli::ClaudeCode
+                && session
+                    .parent
+                    .as_deref()
+                    .is_some_and(|p| p.starts_with("cl:"));
             session.role = Some(if parents.contains(&session.key) {
                 "director".to_string()
+            } else if by_claude {
+                "lanzada por otra sesión".to_string()
             } else if session.parent.is_some() {
                 "subagente".to_string()
             } else {

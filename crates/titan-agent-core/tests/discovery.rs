@@ -1,7 +1,7 @@
 use serde_json::json;
 use titan_agent_core::discovery::{
-    claude_project_dir, claude_state, codex_session, codex_state, last_model_in_transcript,
-    link_sessions, parse_claude_agents, team_role,
+    claude_parents, claude_project_dir, claude_state, codex_session, codex_state,
+    last_model_in_transcript, link_sessions, parse_claude_agents, team_role,
 };
 use titan_agent_core::project::{project_name, project_root, team_worktree, tilde};
 use titan_agent_core::session::{AgentCli, SessionKind, SessionState, short_model};
@@ -291,4 +291,32 @@ fn projects_fold_worktrees_into_their_repository() {
         "/home/<usuario>bel"
     );
     assert_eq!(tilde("/home/<usuario>", Some("/home/<usuario>/")), "~");
+}
+
+#[test]
+fn the_roster_of_claude_code_says_who_launched_each_session() {
+    let roster = json!({"proto": 1, "workers": {
+        "c1": {"sessionId": "child", "rvAuth": "fixture-key", "ptyAuth": "fixture-key",
+               "dispatch": {"env": {"CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS": "mother",
+                                    "OTHER": "x"}}},
+        "m1": {"sessionId": "mother",
+               "dispatch": {"env": {"CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS": ","}}},
+        "n1": {"sessionId": "nobody"},
+        "s1": {"sessionId": "selfish",
+               "dispatch": {"env": {"CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS": "selfish"}}}}});
+    let parents = claude_parents(&roster.to_string());
+    assert_eq!(parents.len(), 1, "{parents:?}");
+    assert_eq!(parents["child"], "mother");
+    assert!(claude_parents("not json").is_empty());
+    assert!(claude_parents(r#"{"workers": 3}"#).is_empty());
+
+    let mut sessions = parse_claude_agents(
+        r#"[{"id":"m","cwd":"/home/<usuario>/dev/kite","kind":"background","sessionId":"mother","status":"idle"},
+            {"id":"c","cwd":"/home/<usuario>/dev/kite/.claude/worktrees/x","kind":"background","sessionId":"child","status":"busy"}]"#,
+    )
+    .unwrap();
+    sessions[1].parent = Some("cl:mother".into());
+    let linked = link_sessions(sessions);
+    assert_eq!(linked[0].role.as_deref(), Some("director"));
+    assert_eq!(linked[1].role.as_deref(), Some("lanzada por otra sesión"));
 }
