@@ -3,6 +3,13 @@
 //! ones and, after the ANTERIORES separator, the stopped, finished and
 //! archived ones. The daemon gives the past ones on request; they are asked
 //! for again every [`REFRESH_MS`] and whenever the active ones change.
+//!
+//! A project may have hundreds of past sessions: they are filtered and made
+//! searchable once per project and answer ([`Shown`]), not on every frame,
+//! and only the first [`PAGE`] are drawn until «mostrar más» asks for more.
+
+use std::cell::RefCell;
+use std::collections::HashMap;
 
 use gpui::{
     ClickEvent, Context, Div, FocusHandle, KeyDownEvent, MouseButton, MouseDownEvent, Pixels,
@@ -10,7 +17,8 @@ use gpui::{
 };
 use titan_agent::conversation::crumb_name;
 use titan_agent_core::history::{
-    PastSession, PastState, project_history, search_fields, search_matches,
+    PastSession, PastState, project_history, search_fields, search_matches, search_text,
+    text_matches,
 };
 use titan_agent_core::protocol::{HistoryResult, Request};
 use titan_agent_core::session::{AgentCli, Session};
@@ -25,6 +33,28 @@ use super::{MainView, Pending, Selection};
 /// How old the history may get while the window is open.
 const REFRESH_MS: i64 = 30_000;
 
+/// How many past sessions are drawn at first, and how many more each
+/// «mostrar más» adds.
+const PAGE: usize = 25;
+
+/// The past sessions of the project in the summary, ready to draw and
+/// search, and what they were worked out from.
+struct Shown {
+    root: String,
+    version: u64,
+    archived: usize,
+    live: usize,
+    rows: Vec<PastRow>,
+}
+
+struct PastRow {
+    past: PastSession,
+    /// Its fields, state and day, as the search looks at them.
+    text: String,
+    /// Its worktree is gone.
+    gone: bool,
+}
+
 /// The history as the window knows it, and its search field.
 pub(super) struct HistoryUi {
     list: Vec<PastSession>,
@@ -37,6 +67,11 @@ pub(super) struct HistoryUi {
     focus: FocusHandle,
     /// Local time, in seconds east of UTC.
     offset_s: i64,
+    /// Goes up whenever `list` changes, so that `shown` is worked out again.
+    version: u64,
+    shown: RefCell<Option<Shown>>,
+    /// The project whose summary shows more than [`PAGE`], and how many.
+    more: Option<(String, usize)>,
 }
 
 impl HistoryUi {
@@ -49,6 +84,21 @@ impl HistoryUi {
             query: String::new(),
             focus: cx.focus_handle(),
             offset_s: local_offset(),
+            version: 0,
+            shown: RefCell::new(None),
+            more: None,
+        }
+    }
+
+    fn changed(&mut self) {
+        self.version += 1;
+    }
+
+    /// How many past sessions of `root` are drawn.
+    fn limit(&self, root: &str) -> usize {
+        match &self.more {
+            Some((more, limit)) if more == root => *limit,
+            _ => PAGE,
         }
     }
 
@@ -64,7 +114,7 @@ fn local_offset() -> i64 {
 }
 
 /// An action of a row: `[x] text` with a hairline border.
-fn row_action(id: String, label: &'static str) -> Stateful<Div> {
+fn row_action(id: String, label: impl Into<SharedString>) -> Stateful<Div> {
     div()
         .id(SharedString::from(id))
         .flex()
@@ -80,7 +130,7 @@ fn row_action(id: String, label: &'static str) -> Stateful<Div> {
         .text_color(color(theme::BODY))
         .whitespace_nowrap()
         .cursor_pointer()
-        .child(label)
+        .child(label.into())
 }
 
 /// Name over a smaller line (branch or folder, brief).
@@ -166,47 +216,68 @@ impl MainView {
         match answer
             .and_then(|v| serde_json::from_value::<HistoryResult>(v).map_err(|e| e.to_string()))
         {
-            Ok(result) => self.history.list = result.sessions,
+            Ok(result) => {
+                self.history.list = result.sessions;
+                self.history.changed();
+            }
             Err(error) => {
                 self.tree_refused = Some(format!("no se ha podido leer el historial: {error}"))
             }
         }
     }
 
-    /// The past sessions of a project, the most recent first.
-    pub(super) fn past(&self, root: &str) -> Vec<PastSession> {
-        project_history(root, &self.history.list, &self.archived, &self.sessions)
+    /// Works out the past sessions of `root`, the most recent first, unless
+    /// they already are for the same list, archive and active sessions.
+    fn shown(&self, root: &str) -> std::cell::Ref<'_, Shown> {
+        let history = &self.history;
+        let fresh = history.shown.borrow().as_ref().is_some_and(|s| {
+            s.root == root
+                && s.version == history.version
+                && s.archived == self.archived.len()
+                && s.live == self.sessions.len()
+        });
+        if !fresh {
+            let mut folders: HashMap<String, bool> = HashMap::new();
+            let rows = project_history(root, &history.list, &self.archived, &self.sessions)
+                .into_iter()
+                .map(|past| {
+                    let session = &past.session;
+                    let gone = session.agent == AgentCli::ClaudeCode
+                        && session.cwd != session.project_root
+                        && !*folders
+                            .entry(session.cwd.clone())
+                            .or_insert_with(|| std::path::Path::new(&session.cwd).is_dir());
+                    let mut fields = search_fields(session, past.prompt.as_deref());
+                    fields.push(past.state.label().to_string());
+                    if let Some(at) = past.last_ms {
+                        fields.push(day_label(at, self.now_ms, history.offset_s));
+                    }
+                    let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
+                    PastRow {
+                        text: search_text(&fields),
+                        gone,
+                        past,
+                    }
+                })
+                .collect();
+            *history.shown.borrow_mut() = Some(Shown {
+                root: root.to_string(),
+                version: history.version,
+                archived: self.archived.len(),
+                live: self.sessions.len(),
+                rows,
+            });
+        }
+        std::cell::Ref::map(history.shown.borrow(), |s| {
+            s.as_ref().expect("worked out above")
+        })
     }
 
-    /// «[…] N anteriores» at the end of a project in the tree: its summary,
-    /// where they are.
-    pub(super) fn past_line(&self, root: &str, cx: &mut Context<Self>) -> Option<Stateful<Div>> {
-        let count = self.past(root).len();
-        if count == 0 {
-            return None;
-        }
-        let root = root.to_string();
-        Some(
-            div()
-                .id(SharedString::from(format!("past-line:{root}")))
-                .flex()
-                .items_center()
-                .min_h(px(28.))
-                .pl(px(24.))
-                .pr(px(12.))
-                .text_size(px(12.))
-                .text_color(color(theme::MUTE))
-                .cursor_pointer()
-                .hover(|d| d.text_color(color(theme::BODY)))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    this.select_project(root.clone());
-                    cx.notify();
-                }))
-                .child(match count {
-                    1 => "[…] 1 anterior".to_string(),
-                    n => format!("[…] {n} anteriores"),
-                }),
-        )
+    /// «mostrar más»: [`PAGE`] more past sessions of `root`.
+    fn show_more(&mut self, root: &str, cx: &mut Context<Self>) {
+        let limit = self.history.limit(root) + PAGE;
+        self.history.more = Some((root.to_string(), limit));
+        cx.notify();
     }
 
     /// A past session, as it is shown when opened.
@@ -247,6 +318,7 @@ impl MainView {
             None => {
                 self.coming_back = Some(key.to_string());
                 self.history.list.retain(|p| p.key() != key);
+                self.history.changed();
             }
         }
     }
@@ -319,6 +391,7 @@ impl MainView {
                 None => return,
             },
         }
+        self.history.more = None;
         cx.stop_propagation();
         cx.notify();
     }
@@ -421,7 +494,8 @@ impl MainView {
             )
     }
 
-    fn past_row(&self, past: &PastSession, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn past_row(&self, row: &PastRow, cx: &mut Context<Self>) -> Stateful<Div> {
+        let past = &row.past;
         let session = &past.session;
         let key = past.key().to_string();
         let when = past
@@ -429,21 +503,18 @@ impl MainView {
             .map(|at| day_label(at, self.now_ms, self.history.offset_s))
             .map(|day| format!("{} · {day}", past.state.label()))
             .unwrap_or_else(|| past.state.label().to_string());
-        let below = match (past.state, std::path::Path::new(&session.cwd).is_dir()) {
+        let below = if row.gone {
             // Its worktree is gone: it goes on in the project's folder.
-            (_, false)
-                if session.agent == AgentCli::ClaudeCode && session.cwd != session.project_root =>
-            {
-                [
-                    Some("worktree borrado".to_string()),
-                    past.prompt.as_ref().map(|p| format!("«{p}»")),
-                ]
-                .into_iter()
-                .flatten()
-                .collect::<Vec<_>>()
-                .join(" · ")
-            }
-            _ => place(session, past.prompt.as_deref()),
+            [
+                Some("worktree borrado".to_string()),
+                past.prompt.as_ref().map(|p| format!("«{p}»")),
+            ]
+            .into_iter()
+            .flatten()
+            .collect::<Vec<_>>()
+            .join(" · ")
+        } else {
+            place(session, past.prompt.as_deref())
         };
         let action = if self.archiving.contains(&key) {
             Some(
@@ -545,7 +616,8 @@ impl MainView {
             .iter()
             .filter_map(|key| self.session(key).cloned())
             .collect();
-        let past = self.past(root);
+        let shown = self.shown(root);
+        let past = &shown.rows;
         let live_hits: Vec<&Session> = live
             .iter()
             .filter(|s| {
@@ -558,18 +630,12 @@ impl MainView {
                 search_matches(&query, &fields)
             })
             .collect();
-        let past_hits: Vec<&PastSession> = past
+        let past_hits: Vec<&PastRow> = past
             .iter()
-            .filter(|p| {
-                let mut fields = search_fields(&p.session, p.prompt.as_deref());
-                fields.push(p.state.label().to_string());
-                if let Some(at) = p.last_ms {
-                    fields.push(day_label(at, self.now_ms, offset));
-                }
-                let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
-                search_matches(&query, &fields)
-            })
+            .filter(|row| text_matches(&query, &row.text))
             .collect();
+        let limit = self.history.limit(root);
+        let hidden = past_hits.len().saturating_sub(limit);
         let searching = !query.is_empty();
         let count = if searching {
             format!(
@@ -632,7 +698,35 @@ impl MainView {
                         .child(title(format!("ANTERIORES · {past_count}")))
                         .child(div().flex_1().h(px(1.)).bg(color(theme::HAIRLINE_STRONG))),
                 )
-                .children(past_hits.iter().map(|p| self.past_row(p, cx)))
+                .children(
+                    past_hits
+                        .iter()
+                        .take(limit)
+                        .map(|row| self.past_row(row, cx)),
+                )
+                .when(hidden > 0, |d| {
+                    let root = root.to_string();
+                    d.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(12.))
+                            .pt(px(10.))
+                            .child(
+                                row_action(
+                                    format!("more:{root}"),
+                                    format!("[+] mostrar {} más", hidden.min(PAGE)),
+                                )
+                                .w_auto()
+                                .px(px(12.))
+                                .text_size(px(12.))
+                                .on_click(cx.listener(
+                                    move |this, _: &ClickEvent, _, cx| this.show_more(&root, cx),
+                                )),
+                            )
+                            .child(title(format!("{limit} de {}", past_hits.len()))),
+                    )
+                })
                 .when(past_hits.is_empty(), |d| {
                     d.child(note("ninguna anterior coincide".into()))
                 })

@@ -225,10 +225,20 @@ pub fn fold(text: &str) -> String {
 /// Whether every word of `query` is in one of `fields`, ignoring case and
 /// accents. An empty query matches everything.
 pub fn search_matches(query: &str, fields: &[&str]) -> bool {
-    let haystack = fold(&fields.join("\n"));
+    text_matches(query, &search_text(fields))
+}
+
+/// The fields of a session as the search looks at them, to work them out
+/// once and match many queries against them with [`text_matches`].
+pub fn search_text(fields: &[&str]) -> String {
+    fold(&fields.join("\n"))
+}
+
+/// Whether every word of `query` is in `text`, made by [`search_text`].
+pub fn text_matches(query: &str, text: &str) -> bool {
     fold(query)
         .split_whitespace()
-        .all(|word| haystack.contains(word))
+        .all(|word| text.contains(word))
 }
 
 /// What the search looks at in a session besides its state and date: name,

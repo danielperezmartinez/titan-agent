@@ -179,6 +179,15 @@ PAST = [
     ("73m405cu", "00000000-0000-4000-8000-0000000000e4", SSH, "done",
      "titan-ssh: tema oscuro", 74, "Revisa los colores del tema oscuro en la lista de hosts."),
 ]
+# Many older ones, as in a project used for months: the summary draws the
+# first 25 and «mostrar más» the rest (scenes historial-largo*).
+TOPICS = ["claves", "túneles", "alias", "copias", "registro", "proxy", "agente", "sftp",
+          "terminal", "colores", "atajos", "hosts"]
+for n in range(40):
+    topic = TOPICS[n % len(TOPICS)]
+    PAST.append((f"o1d{n:05d}", f"00000000-0000-4000-8000-0000000010{n:02d}", SSH,
+                 "done", f"titan-ssh: {topic} {n // len(TOPICS) + 1}", 100 + 30 * n,
+                 f"Repasa {topic} en la versión {n // len(TOPICS) + 1}."))
 for short, sid, cwd, state, name, hours, first in PAST:
     at = NOW_MS - int(hours * 3_600_000)
     agents.append({"id": short, "cwd": cwd, "kind": "background", "state": state,

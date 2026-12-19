@@ -73,7 +73,7 @@ stop() {
 # Scenes: name, description and the variables the window reads. Each scene
 # sets its own variables here, so a capture never depends on the caller's
 # shell splitting words.
-SCENES="inicio arrastrar arrastrado rueda-arbol rueda-chat barra-chat ancho menu-sesion menu-proyecto archivar archivada recuperada detalle-ancho detalle-cerrado renombrar campo-markdown campo-deshacer terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen historial-busqueda historial-fecha historial-abierta historial-reanudada resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes ajustes-hook grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho chat-desplegado chat-claude chat-plan chat-pregunta chat-preguntas chat-preguntas-varias chat-preguntas-revisar chat-espera chat-otra chat-otra-enviada chat-seleccion chat-imagenes chat-imagenes-enviadas nueva-imagen codex codex-desplegado codex-respuesta act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
+SCENES="inicio arrastrar arrastrado rueda-arbol rueda-chat barra-chat ancho menu-sesion menu-proyecto archivar archivada recuperada detalle-ancho detalle-cerrado renombrar campo-markdown campo-deshacer terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen historial-busqueda historial-fecha historial-abierta historial-reanudada historial-mas resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes ajustes-hook grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho chat-desplegado chat-claude chat-plan chat-pregunta chat-preguntas chat-preguntas-varias chat-preguntas-revisar chat-espera chat-otra chat-otra-enviada chat-seleccion chat-imagenes chat-imagenes-enviadas nueva-imagen codex codex-desplegado codex-respuesta act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes"
 
 # From the header of recetas to the upper half of titan-ssh (1440x900).
 # The pause lets the sessions arrive: before, the header is elsewhere.
@@ -113,6 +113,7 @@ describe() {
     historial-fecha) echo "resumen de titan-ssh con «ayer detenida» en el buscador" ;;
     historial-abierta) echo "una sesión anterior (HOLA, detenida) abierta desde el resumen: su conversación" ;;
     historial-reanudada) echo "[<] reanudar de «tema oscuro»: vuelve a las activas y se abre" ;;
+    historial-mas) echo "resumen de titan-ssh tras [+] mostrar 25 más, desplazado hasta el final" ;;
     resumen-sin-directora) echo "resumen de recetas (importado, sin sesiones): un equipo sin sesión directora" ;;
     monitor-sin-directora) echo "[m] del equipo sin directora: el monitor en el resumen, con [<] resumen" ;;
     borrador-proyecto) echo "el + de recetas: borrador con ese proyecto puesto" ;;
@@ -199,6 +200,7 @@ scene_env() {
     ajustes-hook) export TITAN_AGENT_SETTINGS=1 TITAN_AGENT_DEMO_KEYS="{pause 2500}{down 600 567}{up 600 567}" ;;
     grafo | carriles | mesa) export TITAN_AGENT_SELECT="sftp renombrar" TITAN_AGENT_BODY=monitor TITAN_AGENT_MONITOR="$1" ;;
     resumen) export TITAN_AGENT_PROJECT=titan-ssh ;;
+    historial-mas) scene_env resumen; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{wheel 780 600 60}{pause 800}{down 441 864}{up 441 864}{pause 800}{wheel 780 600 60}{pause 800}" ;;
     historial-busqueda) scene_env resumen; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 860 331}{up 860 331}clippy" ;;
     historial-fecha) scene_env resumen; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 860 331}{up 860 331}ayer detenida" ;;
     historial-abierta) scene_env resumen; export TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 520 688}{up 520 688}{pause 2000}" ;;
