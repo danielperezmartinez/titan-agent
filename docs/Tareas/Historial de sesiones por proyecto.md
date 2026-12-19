@@ -1,0 +1,66 @@
+---
+Nombre: Historial de sesiones por proyecto
+Estado: En curso
+Resumen: 'El resumen de cada proyecto muestra todas sus sesiones, no solo las vivas: primero las activas y, tras el separador ANTERIORES, las detenidas, terminadas y archivadas, con un buscador. Las de Claude Code salen de `claude agents --json --all` y los hilos de Codex, de `thread/list`. Va en la 0.10.0.'
+Decisiones: '[[ADR-0025 Historial de sesiones con la lista completa de cada CLI]] y [[Historial en el resumen del proyecto]]. El usuario aprobó la propuesta de /design el 2026-12-19: entra en la 0.10.0, con los hilos de Codex, en el árbol solo la línea «[…] N anteriores» y sin las sesiones interactivas de terminal.'
+Bloqueada: []
+Fecha de creación: 2026-12-19T08:30:00+01:00
+Última modificación: 2026-12-19T12:00:00+01:00
+---
+
+# Historial de sesiones por proyecto
+
+## Objetivo
+
+Petición del usuario del 2026-12-19. Al actualizar la canary creyó haber perdido
+sesiones, pero no se había borrado nada: el daemon solo pedía las activas
+(`claude agents --json`). Una sesión detenida desde la app, o que Claude Code
+retira tras horas parada, desaparecía de la ventana aunque su conversación
+siguiera guardada. Ocurrió, por ejemplo, con las sesiones de un proyecto que se
+detuvieron el 2026-12-18 desde la canary.
+
+El usuario pide tres cosas:
+
+1. El historial completo de las sesiones de cada proyecto, no solo las vivas.
+2. Un buscador en ese historial.
+3. Primero las activas y, debajo y tras un separador, las que no lo están.
+
+La propuesta, con la ventana dibujada con datos inventados y las preguntas, se
+presentó con /design y el usuario la aprobó el mismo día.
+
+## Criterios de finalización
+
+- El resumen de un proyecto muestra las activas, el separador ANTERIORES y las
+  detenidas, terminadas y archivadas de Claude Code y de Codex, de la más
+  reciente a la más antigua.
+- El buscador filtra a la vez las activas y las anteriores por nombre, encargo,
+  carpeta, rama, CLI, estado y fecha, y dice cuántas coinciden.
+- Una anterior se abre para leerla y se reanuda: con «reanudar» o escribiendo
+  en el chat. Las archivadas se recuperan como hasta ahora.
+- En el árbol, cada proyecto termina con «[…] N anteriores».
+- fmt, clippy y tests en verde, con capturas del kit de demo. El usuario lo prueba
+  en la canary, y la PR de la 0.10.0 queda integrada.
+
+## Verificación
+
+- 2026-12-19, en la rama `feat/historial-sesiones` (sobre `feat/v0.10.0`):
+  `cargo fmt`, `cargo clippy --workspace --all-targets` sin avisos y
+  `cargo test --workspace` en verde. Tests nuevos: el reparto de
+  `claude agents --all` en activas y anteriores, el historial que mezcla Claude
+  Code y Codex con el orden, el encargo y la fecha, el buscador (sin acentos, todas
+  las palabras), las fechas locales, abrir una anterior y despertarla, reanudar
+  (también sin carpeta) y archivar desde el historial una sesión que `claude rm`
+  no quitó.
+- Capturas del kit de demo con datos inventados (escenas `resumen`,
+  `historial-busqueda`, `historial-fecha`, `historial-abierta`,
+  `historial-reanudada` y `recuperada`): el resumen con 4 activas y 7 anteriores
+  (Claude Code detenidas y terminadas, un hilo de Codex, una archivada y una en un
+  worktree borrado), la búsqueda «clippy» y «ayer detenida», una anterior abierta
+  con su conversación y «en pausa: un mensaje la despierta», y la reanudada de
+  vuelta en el árbol, que pasa a «[…] 6 anteriores».
+- Pendiente: que el usuario lo pruebe en la canary y la integración en la PR de
+  la 0.10.0.
+
+## Resultado
+
+<Se rellena al completar.>

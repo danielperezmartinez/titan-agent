@@ -1,13 +1,13 @@
 ---
 Nombre: Panel de detalle, parpadeo y sesiones archivadas
-Estado: Propuesta
+Estado: Reemplazada
 Ámbito: Componente
 Resumen: 'El panel de detalle acompaña al chat y al terminal, se ensancha por su borde izquierdo, se cierra con [i] y empieza por el contexto usado. El [>] de las sesiones que trabajan parpadea con suavidad. Las archivadas van al final del resumen del proyecto.'
 Decisión: Un panel de detalle común al chat y al terminal, con el contexto primero, y un parpadeo suave para lo que trabaja.
 Reemplaza: []
-Reemplazada por: []
+Reemplazada por: ["[[Historial en el resumen del proyecto]]"]
 Fecha de creación: 2026-12-16T19:23:00+01:00
-Última modificación: 2026-12-16T21:23:22+01:00
+Última modificación: 2026-12-19T12:00:00+01:00
 ---
 
 # Panel de detalle, parpadeo y sesiones archivadas
