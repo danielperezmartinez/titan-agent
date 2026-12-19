@@ -2,10 +2,10 @@
 Nombre: Historial de sesiones por proyecto
 Estado: En curso
 Resumen: 'El resumen de cada proyecto muestra todas sus sesiones, no solo las vivas: primero las activas y, tras el separador ANTERIORES, las detenidas, terminadas y archivadas, con un buscador. Las de Claude Code salen de `claude agents --json --all` y los hilos de Codex, de `thread/list`. Va en la 0.10.0.'
-Decisiones: '[[ADR-0025 Historial de sesiones con la lista completa de cada CLI]] y [[Historial en el resumen del proyecto]]. El usuario aprobó la propuesta de /design el 2026-12-19: entra en la 0.10.0, con los hilos de Codex, en el árbol solo la línea «[…] N anteriores» y sin las sesiones interactivas de terminal.'
+Decisiones: '[[ADR-0025 Historial de sesiones con la lista completa de cada CLI]] y [[Historial en el resumen del proyecto]]. El usuario aprobó la propuesta de /design el 2026-12-19: entra en la 0.10.0, con los hilos de Codex, en el árbol solo la línea «[…] N anteriores» y sin las sesiones interactivas de terminal. Tras probarlo en la canary, el usuario pidió quitar esa línea del árbol y mostrar las anteriores de 25 en 25 por el lag con muchas sesiones.'
 Bloqueada: []
 Fecha de creación: 2026-12-19T08:30:00+01:00
-Última modificación: 2026-12-19T12:00:00+01:00
+Última modificación: 2026-12-19T13:00:00+01:00
 ---
 
 # Historial de sesiones por proyecto
@@ -37,7 +37,8 @@ presentó con /design y el usuario la aprobó el mismo día.
   carpeta, rama, CLI, estado y fecha, y dice cuántas coinciden.
 - Una anterior se abre para leerla y se reanuda: con «reanudar» o escribiendo
   en el chat. Las archivadas se recuperan como hasta ahora.
-- En el árbol, cada proyecto termina con «[…] N anteriores».
+- Con cientos de anteriores, el resumen se abre y se desplaza sin lag: se
+  dibujan 25 y «mostrar más» añade otras 25. El árbol solo muestra las activas.
 - fmt, clippy y tests en verde, con capturas del kit de demo. El usuario lo prueba
   en la canary, y la PR de la 0.10.0 queda integrada.
 
@@ -57,7 +58,16 @@ presentó con /design y el usuario la aprobó el mismo día.
   (Claude Code detenidas y terminadas, un hilo de Codex, una archivada y una en un
   worktree borrado), la búsqueda «clippy» y «ayer detenida», una anterior abierta
   con su conversación y «en pausa: un mensaje la despierta», y la reanudada de
-  vuelta en el árbol, que pasa a «[…] 6 anteriores».
+  vuelta en el árbol.
+- Ajuste tras la primera prueba en la canary (2026-12-19): el usuario notó lag al
+  abrir y desplazar el resumen de un proyecto con muchas sesiones y pidió quitar
+  la línea «[…] N anteriores» del árbol. Las anteriores se dibujan de 25 en 25
+  con «[+] mostrar N más», y se filtran, se preparan para la búsqueda y se
+  comprueba si existe su carpeta una vez por proyecto y respuesta del daemon, no
+  en cada fotograma (antes, cada fotograma consultaba el disco por cada
+  anterior y el árbol recorría el historial de todos los proyectos). Escena
+  `historial-mas` del kit, con 47 anteriores inventadas: 25 y el botón, y tras
+  pulsarlo las 47 sin botón. fmt, clippy y tests en verde.
 - Pendiente: que el usuario lo pruebe en la canary y la integración en la PR de
   la 0.10.0.
 

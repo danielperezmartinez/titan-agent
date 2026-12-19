@@ -2,12 +2,12 @@
 Nombre: Historial en el resumen del proyecto
 Estado: Propuesta
 Ámbito: Componente
-Resumen: 'En el resumen del proyecto, la sección SESIONES tiene un buscador, primero las activas y, tras el separador ANTERIORES, las detenidas, terminadas y archivadas, de la más reciente a la más antigua. En el árbol, cada proyecto acaba con «[…] N anteriores». Reemplaza a «Panel de detalle, parpadeo y sesiones archivadas» y mantiene sin cambios lo del panel y el parpadeo.'
+Resumen: 'En el resumen del proyecto, la sección SESIONES tiene un buscador, primero las activas y, tras el separador ANTERIORES, las detenidas, terminadas y archivadas, de la más reciente a la más antigua, 25 a la vez con «mostrar más». El árbol solo muestra las activas. Reemplaza a «Panel de detalle, parpadeo y sesiones archivadas» y mantiene sin cambios lo del panel y el parpadeo.'
 Decisión: Una sola lista de sesiones por proyecto, con las activas primero, las anteriores tras un separador y un buscador común.
 Reemplaza: ["[[Panel de detalle, parpadeo y sesiones archivadas]]"]
 Reemplazada por: []
 Fecha de creación: 2026-12-19T12:00:00+01:00
-Última modificación: 2026-12-19T12:00:00+01:00
+Última modificación: 2026-12-19T13:00:00+01:00
 ---
 
 # Historial en el resumen del proyecto
@@ -54,11 +54,14 @@ usuario la aprobó el mismo día. Completa
     «reanudando…» o «recuperando…». Los hilos de Codex no llevan botón.
   - Pulsar una fila abre su conversación. El botón derecho abre un menú con
     reanudar o recuperar, y archivar.
+  - Se dibujan las 25 anteriores más recientes (o las 25 primeras que coinciden
+    con la búsqueda). Si hay más, debajo va `[+] mostrar N más`, con el borde de
+    las acciones de fila, y a su lado «25 de 180» en `mute`: cada pulsación
+    añade 25. Cambiar de proyecto o de búsqueda vuelve a 25.
   - Al buscar sin resultados: «ninguna activa coincide» y «ninguna anterior
     coincide».
-- **Árbol**: después de las sesiones de cada proyecto importado, una línea
-  `[…] N anteriores` en 12 px y `mute` (en `body` al pasar el ratón) que abre
-  el resumen del proyecto. Las anteriores no se despliegan en el árbol.
+- **Árbol**: solo las activas. Las anteriores no aparecen en él, ni como línea
+  ni desplegadas.
 - Las fechas son locales: «hoy 18:40», «ayer 09:05», «16 dic» o, de otro año,
   «16 dic 2025».
 
@@ -69,6 +72,11 @@ usuario la aprobó el mismo día. Completa
   segundo se ve suave.
 - **Las anteriores desplegables en el árbol**: descartada por el usuario. El
   árbol sigue siendo la torre de control de lo que está en marcha.
+- **Una línea `[…] N anteriores` al final de cada proyecto del árbol**: estuvo
+  en la primera versión y el usuario la quitó tras probarla en la canary
+  (2026-12-19): no le acababa de gustar.
+- **Dibujar todas las anteriores**: con cientos, abrir el resumen y desplazarlo
+  iba a saltos en la canary. Se dibujan de 25 en 25.
 - **Una sección ARCHIVADAS aparte**, como hasta ahora: descartada. Las archivadas
   se mezclan con las anteriores, con su etiqueta, para buscarlas en un solo
   sitio.
@@ -79,5 +87,5 @@ usuario la aprobó el mismo día. Completa
   4,4 % de un núcleo, medido en release.
 - El tamaño de la ventana de contexto de Claude se deduce del modelo, porque la
   transcripción no lo dice.
-- La lista de anteriores crece con el tiempo y no está paginada. Si llegara a ser
-  larga, el buscador es la forma de encontrar una.
+- Para llegar a una sesión antigua hay que pulsar «mostrar más» varias veces o,
+  mejor, buscarla.
