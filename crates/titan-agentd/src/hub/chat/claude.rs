@@ -206,13 +206,19 @@ impl Worker {
     /// The state from the session list, the transcript and the hooks; sent
     /// when it changes.
     fn restate(&mut self) {
-        let known = self
-            .hub
-            .lock()
-            .sessions
-            .iter()
-            .find(|s| s.key == self.session)
-            .map(|s| (s.kind, s.state, s.dialog, s.pid.is_some(), s.cwd.clone()));
+        let (known, past) = {
+            let state = self.hub.lock();
+            let known = state
+                .sessions
+                .iter()
+                .find(|s| s.key == self.session)
+                .map(|s| (s.kind, s.state, s.dialog, s.pid.is_some(), s.cwd.clone()));
+            // In the history (ADR-0025): stopped or finished, it can be woken.
+            let past = known.is_none()
+                && crate::hub::history::past_session(&state, &self.session)
+                    .is_some_and(|s| s.kind == SessionKind::Background);
+            (known, past)
+        };
         if let Some((.., cwd)) = &known
             && *cwd != self.target.cwd
         {
@@ -225,7 +231,7 @@ impl Worker {
             Some(_) => Reach::Closed,
             // A background session that was stopped leaves the list, but
             // it can still be woken.
-            None if self.reach != Reach::Closed => Reach::Asleep,
+            None if past || self.reach != Reach::Closed => Reach::Asleep,
             None => Reach::Closed,
         };
         let requests = self.hub.hook_requests(&self.session);

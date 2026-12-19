@@ -49,6 +49,7 @@ mod context_menu;
 mod detail;
 mod draft;
 mod header;
+mod history;
 mod images;
 mod menu;
 mod messages;
@@ -150,6 +151,8 @@ pub struct MainView {
     archived: Vec<ArchivedSession>,
     archiving: HashSet<String>,
     coming_back: Option<String>,
+    /// The sessions that are no longer active (ADR-0025).
+    history: history::HistoryUi,
     /// Sizes of the panes the user resized.
     panes: titan_agent::panes::PaneSizes,
     /// What the selected project shows.
@@ -221,6 +224,7 @@ impl MainView {
                 if this
                     .update(cx, |view, cx| {
                         view.now_ms = now_ms();
+                        view.history_tick();
                         cx.notify();
                     })
                     .is_err()
@@ -390,6 +394,7 @@ impl MainView {
             renames: Default::default(),
             archived: Vec::new(),
             archiving: HashSet::new(),
+            history: history::HistoryUi::new(cx),
             coming_back: None,
             panes: crate::config::load_panes(),
             project_body: ProjectBody::Summary,
@@ -440,6 +445,7 @@ impl MainView {
                 self.connected = false;
                 self.renames_lost();
                 self.archiving.clear();
+                self.history.lost();
                 self.status = Some(reason);
                 // The answer will never come: say so instead of waiting, and
                 // never send it again on our own.
@@ -551,6 +557,8 @@ impl MainView {
             self.close_draft(cx);
         } else if keystroke.key == "escape" && self.update_cancel() {
             cx.notify();
+        } else if keystroke.key == "/" && self.focus_history_search(window, cx) {
+            cx.stop_propagation();
         }
     }
 
@@ -576,7 +584,7 @@ impl MainView {
                 .into_any_element(),
             },
             Selection::Project(root) => match self.project_body.clone() {
-                ProjectBody::Summary => self.summary_view(&root, cx).into_any_element(),
+                ProjectBody::Summary => self.summary_view(&root, window, cx).into_any_element(),
                 ProjectBody::Monitor(task) => {
                     self.project_monitor(&root, &task, cx).into_any_element()
                 }

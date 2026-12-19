@@ -165,6 +165,30 @@ for short, sid, cwd, kind, status, state, name, ago, model in CLAUDE:
     CONTEXT[0] = {"d1r3c70r": 742_000, "5yncd1r3": 181_000}.get(short, 63_000)
     mode = cl({"type": "permission-mode", "permissionMode": "auto"})
     write(transcript, "\n".join(cl_conversation(sid, model) + [mode]) + "\n")
+# Past sessions of titan-ssh (ADR-0025): `claude agents --json --all` gives
+# them without a process, stopped or done; their transcripts are as old as
+# their last activity. One's worktree is gone.
+PAST = [
+    # id, sessionId, cwd, state, name, hours ago, first message
+    ("r3c0n3c7", "00000000-0000-4000-8000-0000000000e1", SYNC, "stopped",
+     "titan-ssh: reconexión al despertar", 15, "Reconecta las sesiones SSH al volver de la suspensión."),
+    ("h014h014", "00000000-0000-4000-8000-0000000000e2", SSH, "stopped", "HOLA", 15.2, "hola"),
+    ("p4r4p3r7", "00000000-0000-4000-8000-0000000000e3",
+     os.path.join(SSH, ".claude", "worktrees", "puertos"), "done",
+     "titan-ssh: reenvío de puertos", 50, "Añade el reenvío de puertos local con su test."),
+    ("73m405cu", "00000000-0000-4000-8000-0000000000e4", SSH, "done",
+     "titan-ssh: tema oscuro", 74, "Revisa los colores del tema oscuro en la lista de hosts."),
+]
+for short, sid, cwd, state, name, hours, first in PAST:
+    at = NOW_MS - int(hours * 3_600_000)
+    agents.append({"id": short, "cwd": cwd, "kind": "background", "state": state,
+                   "startedAt": at - 1_800_000, "sessionId": sid, "name": name})
+    transcript = os.path.join(HOME, ".claude", "projects", escaped(cwd), sid + ".jsonl")
+    write(transcript, "\n".join([
+        cl_user(sid[-2:] + "1", first),
+        cl_assistant(sid[-2:] + "2", "claude-sonnet-5-5", [{"type": "text", "text": "Hecho."}]),
+    ]) + "\n")
+    os.utime(transcript, (at / 1000, at / 1000))
 write(os.path.join(DIR, "agents.json"), json.dumps(agents))
 # The roster of Claude Code's daemon: «sincronizar hosts» was launched by
 # «sftp renombrar» and hangs from it in the tree (ADR-0024). Invented keys.
@@ -403,6 +427,12 @@ threads = {
                            "params": {"threadId": "th-web", "turnId": "w1", "itemId": "fc-web",
                                       "startedAtMs": 0}}},
 }
+# A Codex thread of titan-ssh at rest for two days: only in the history.
+threads["th-clippy"] = {"cwd": SSH, "source": "cli", "name": "avisos de clippy",
+                        "preview": "Quita los avisos de clippy del agente en Go y Rust",
+                        "updated": NOW_S - 2 * 86_400 - 3_000, "model": "gpt-6.1-sol",
+                        "items": [("c1", user("Quita los avisos de clippy del agente en Go y Rust")),
+                                  ("c1", agent("Quitados los 7 avisos."))]}
 # A Codex session with every kind of activity: a finished turn (folded) and
 # one that runs and asks without waiting (scenes codex*).
 def ran(command, out="", ms=186, code=0, actions=None):

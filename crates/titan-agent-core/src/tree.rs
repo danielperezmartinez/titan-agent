@@ -110,7 +110,7 @@ pub enum NavRow {
 }
 
 /// A root without its trailing slashes (except `/`).
-fn same_root(a: &str, b: &str) -> bool {
+pub fn same_root(a: &str, b: &str) -> bool {
     let trim = |s: &str| {
         let t = s.trim_end_matches('/');
         if t.is_empty() { "/" } else { t }.to_string()

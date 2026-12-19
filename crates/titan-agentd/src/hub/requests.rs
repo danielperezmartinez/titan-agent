@@ -28,6 +28,8 @@ pub fn describe(request: &Request) -> Option<String> {
             format!("session_archive {session} (stop {stop})")
         }
         Request::SessionRestore { session } => format!("session_restore {session}"),
+        Request::SessionHistory => "session_history".into(),
+        Request::SessionResume { session } => format!("session_resume {session}"),
         Request::OpenFolder { session } => format!("open_folder {session}"),
         Request::Launch { token, spec, .. } => {
             format!("launch {:?} {} (token {token})", spec.agent, spec.model)

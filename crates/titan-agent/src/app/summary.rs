@@ -1,11 +1,13 @@
 //! Summary of a project, opened from its header in the tree (docs/Decisiones
 //! visuales/Ventana principal con proyectos importados y monitor por sesión
 //! directora.md): its folder and actions, its teams (open tasks, each with
-//! its director and `[m] monitor`) and its live sessions. A summary, not a
-//! control panel. What it lists comes from `project_teams` and
+//! its director and `[m] monitor`) and its sessions, the active ones and the
+//! past ones ([`super::history`]). A summary, not a control panel. What it lists comes from `project_teams` and
 //! `project_tree` of the core.
 
-use gpui::{ClickEvent, Context, Div, FontWeight, SharedString, Stateful, div, prelude::*, px};
+use gpui::{
+    ClickEvent, Context, Div, FontWeight, SharedString, Stateful, Window, div, prelude::*, px,
+};
 use titan_agent::conversation::{
     SessionBody, TeamOpen, crumb_name, pick_task, summary_sessions, team_open,
 };
@@ -16,7 +18,7 @@ use titan_agent_core::time::ago;
 
 use crate::theme::{self, color, hairline};
 
-use super::widgets::{agent_pill, state_mark};
+use super::widgets::state_mark;
 use super::{MainView, Pending, ProjectBody};
 
 /// An action of the summary: `[x] text` with a hairline border.
@@ -69,7 +71,12 @@ impl MainView {
         cx.notify();
     }
 
-    pub(super) fn summary_view(&self, root: &str, cx: &mut Context<Self>) -> Stateful<Div> {
+    pub(super) fn summary_view(
+        &self,
+        root: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Stateful<Div> {
         let info = self
             .projects
             .iter()
@@ -255,50 +262,6 @@ impl MainView {
         });
         let team_count = project_teams(root, &self.teams, &self.sessions, self.now_ms).len();
 
-        let session_rows = sessions.iter().filter_map(|key| {
-            let session = self.session(key)?;
-            let agent = theme::agent_color(session.agent);
-            let since = session
-                .state_since_ms
-                .map(|at| ago(at, self.now_ms).replace("hace ", "desde hace "))
-                .unwrap_or_default();
-            let key = key.clone();
-            Some(
-                div()
-                    .id(SharedString::from(format!("sum-s:{key}")))
-                    .flex()
-                    .items_center()
-                    .gap(px(12.))
-                    .min_h(px(34.))
-                    .border_b_1()
-                    .border_color(hairline())
-                    .text_size(px(13.))
-                    .cursor_pointer()
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        this.select_session(key.clone(), Some(window), cx)
-                    }))
-                    .child(state_mark(session.state, self.now_ms))
-                    .child(
-                        div()
-                            .flex_shrink(1.)
-                            .min_w(px(0.))
-                            .overflow_hidden()
-                            .whitespace_nowrap()
-                            .text_ellipsis()
-                            .child(crumb_name(&session.name, &session.project).to_string()),
-                    )
-                    .child(agent_pill(session.agent, session.model.as_deref(), agent))
-                    .child(div().flex_grow_1())
-                    .child(
-                        div()
-                            .flex_none()
-                            .text_size(px(12.))
-                            .text_color(color(theme::MUTE))
-                            .child(format!("{} {since}", session.state.label())),
-                    ),
-            )
-        });
-
         div()
             .id("summary")
             .flex()
@@ -351,13 +314,7 @@ impl MainView {
                 n => format!("EQUIPOS · {n} encargos abiertos"),
             }))
             .children(team_rows)
-            .child(section(match sessions.len() {
-                0 => "SESIONES · ninguna viva".into(),
-                1 => "SESIONES · 1 viva".into(),
-                n => format!("SESIONES · {n} vivas"),
-            }))
-            .children(session_rows)
-            .children(self.archived_list(root, cx))
+            .child(self.sessions_section(root, &sessions, window, cx))
             .when_some(self.notice.clone(), |d, (text, error)| {
                 d.child(
                     div()
@@ -367,66 +324,6 @@ impl MainView {
                         .child(text),
                 )
             })
-    }
-
-    /// The archived sessions of the project, or nothing.
-    fn archived_list(&self, root: &str, cx: &mut Context<Self>) -> Option<Div> {
-        let archived: Vec<_> = self
-            .archived
-            .iter()
-            .filter(|a| a.project_root == root)
-            .collect();
-        if archived.is_empty() {
-            return None;
-        }
-        let title = match archived.len() {
-            1 => "ARCHIVADAS · 1 sesión".to_string(),
-            n => format!("ARCHIVADAS · {n} sesiones"),
-        };
-        let rows = archived.into_iter().map(|a| {
-            let key = a.key.clone();
-            let moving = self.archiving.contains(&a.key);
-            div()
-                .flex()
-                .items_center()
-                .gap(px(12.))
-                .min_h(px(36.))
-                .border_b_1()
-                .border_color(hairline())
-                .text_size(px(13.))
-                .text_color(color(theme::MUTE))
-                .child(
-                    div()
-                        .flex_shrink(1.)
-                        .min_w(px(0.))
-                        .overflow_hidden()
-                        .whitespace_nowrap()
-                        .text_ellipsis()
-                        .child(crumb_name(&a.name, &a.project).to_string()),
-                )
-                .child(agent_pill(a.agent, None, theme::agent_color(a.agent)))
-                .child(div().flex_grow_1())
-                .child(
-                    div()
-                        .flex_none()
-                        .text_size(px(12.))
-                        .child(ago(a.archived_ms, self.now_ms)),
-                )
-                .child(if moving {
-                    div()
-                        .flex_none()
-                        .text_size(px(12.))
-                        .child("recuperando…")
-                        .into_any_element()
-                } else {
-                    action(format!("restore:{key}"), "[<] recuperar", theme::BODY, None)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                            this.restore_session(&key, cx)
-                        }))
-                        .into_any_element()
-                })
-        });
-        Some(div().child(section(title)).children(rows))
     }
 
     /// `[+] importar` (a group of «otras carpetas», or a folder picked from

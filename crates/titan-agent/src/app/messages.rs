@@ -46,6 +46,9 @@ pub(super) enum Pending {
     /// `session_archive` and `session_restore` of this session.
     Archive(String),
     Restore(String),
+    /// `session_history`, and `session_resume` of this session (ADR-0025).
+    History,
+    Resume(String),
     /// An order from a context menu of the tree: an error is shown there.
     TreeOpen,
     /// `claude_hook`: the state of the hook in the user's settings.
@@ -103,6 +106,8 @@ impl MainView {
                 Some(Pending::Rename(key)) => self.renamed(&key, None),
                 Some(Pending::Archive(key)) => self.archived(&key, None),
                 Some(Pending::Restore(key)) => self.restored(&key, None),
+                Some(Pending::History) => self.history_answer(Ok(result)),
+                Some(Pending::Resume(key)) => self.resumed(&key, None),
                 Some(Pending::TreeOpen) => self.tree_refused = None,
                 Some(Pending::ClaudeHook) => {
                     self.claude_hook = Some(
@@ -145,6 +150,8 @@ impl MainView {
                     Some(Pending::Rename(key)) => self.renamed(&key, Some(error.message)),
                     Some(Pending::Archive(key)) => self.archived(&key, Some(error.message)),
                     Some(Pending::Restore(key)) => self.restored(&key, Some(error.message)),
+                    Some(Pending::History) => self.history_answer(Err(error.message)),
+                    Some(Pending::Resume(key)) => self.resumed(&key, Some(error.message)),
                     Some(Pending::TreeOpen) => self.tree_refused = Some(error.message),
                     Some(Pending::ClaudeHook) => self.claude_hook = Some(Err(error.message)),
                     // Sessions started working since the status: ask.
@@ -184,6 +191,7 @@ impl MainView {
                 }
                 self.follow_launches(&launches, cx);
                 self.follow_restored(cx);
+                self.history_snapshot();
                 if let Some(fragment) = self.preselect.clone()
                     && let Some(key) = self
                         .sessions

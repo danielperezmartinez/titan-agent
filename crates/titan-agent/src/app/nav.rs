@@ -256,6 +256,7 @@ impl MainView {
             {
                 block = block.child(self.tree_row(row, cx));
             }
+            let block = block.children(self.past_line(&key, cx));
             tree = tree.child(reorder::item(
                 block,
                 PROJECTS,

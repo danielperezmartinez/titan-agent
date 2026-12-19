@@ -1,5 +1,6 @@
-//! Archiving and restoring sessions (docs/Decisiones/ADR-0021) with fake
-//! CLIs: what each one is asked and what the window is told.
+//! Archiving, restoring and resuming sessions (docs/Decisiones/ADR-0021 and
+//! ADR-0025) with fake CLIs: what each one is asked and what the window is
+//! told.
 #![cfg(unix)]
 
 mod support;
@@ -13,34 +14,39 @@ use support::{Client, Fake, WAIT};
 
 const KEY: &str = "cl:s-1";
 
-/// The fake `claude`: `rm` takes the session out of the list and, if
-/// `<root>/dirty` exists, only out of the one without `--all`, as Claude Code
-/// does with a session it stops and keeps. `--bg --resume` puts it back.
+/// The fake `claude`, which lists like `claude agents --json --all`: `rm`
+/// takes the session out of the list or, if `<root>/dirty` exists, leaves it
+/// there stopped and without a process, as Claude Code does with a session
+/// it stops and keeps. `--bg --resume` puts it back.
 fn claude(fake: &Fake, status: &str) {
     let session = json!([{"id": "abcd1234", "pid": 1, "sessionId": "s-1",
         "cwd": fake.root.join("gone"), "kind": "background", "name": "prueba",
-        "status": status}]);
+        "state": "working", "status": status}]);
+    let stopped = json!([{"id": "abcd1234", "sessionId": "s-1",
+        "cwd": fake.root.join("gone"), "kind": "background", "name": "prueba",
+        "state": "stopped", "startedAt": 1_000}]);
     fs::write(fake.root.join("full.json"), session.to_string()).unwrap();
+    fs::write(fake.root.join("stopped.json"), stopped.to_string()).unwrap();
     fs::write(fake.root.join("agents.json"), session.to_string()).unwrap();
     let script = r#"#!/bin/sh
 cd "$FIXTURE_ROOT"
 if [ "$1" = agents ]; then
-    if [ "$3" = --all ] && [ ! -e removed ]; then cat full.json; else cat agents.json; fi
+    [ "$3" = --all ] || exit 3
+    cat agents.json
     exit 0
 fi
 printf '%s\n' "$*" >> cli-calls
 if [ "$1" = rm ]; then
-    echo '[]' > next.json && mv next.json agents.json
     if [ -e dirty ]; then
+        cp stopped.json next.json && mv next.json agents.json
         echo "kept $2 — its worktree is still at “/p/w”" >&2
         echo "  The worktree has uncommitted changes. Deleting it would lose them." >&2
         exit 1
     fi
-    touch removed
+    echo '[]' > next.json && mv next.json agents.json
     echo "removed $2"
 fi
 if [ "$1" = --bg ]; then
-    rm -f removed
     cp full.json next.json && mv next.json agents.json
     echo 'backgrounded · abcd1234 (idle — send a prompt to start)'
 fi
@@ -49,6 +55,23 @@ fi
     fs::write(&next, script).unwrap();
     fs::set_permissions(&next, fs::Permissions::from_mode(0o755)).unwrap();
     fs::rename(&next, fake.root.join("claude")).unwrap();
+}
+
+/// The keys and states of `session_history`.
+fn history(client: &mut Client) -> Vec<(String, String)> {
+    let answer = client.request("session_history", Value::Null);
+    answer["result"]["sessions"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{answer}"))
+        .iter()
+        .map(|p| {
+            let key = p["session"]["key"].as_str().unwrap_or_default();
+            (
+                key.to_string(),
+                p["state"].as_str().unwrap_or_default().to_string(),
+            )
+        })
+        .collect()
 }
 
 /// The next snapshot that meets `wanted`.
@@ -144,22 +167,51 @@ fn a_session_that_works_or_has_unsaved_work_stays() {
             .is_none_or(|f| { archive_of(&f)["sessions"].as_array().unwrap().is_empty() })
     );
 
-    // Claude Code stopped it and does not list it any more: here it stays,
-    // finished, and is archived once its work is safe.
-    let finished = |e: &Value| {
-        let mut sessions = e["sessions"].as_array().unwrap().iter();
-        sessions.any(|s| s["key"] == KEY && s["state"]["finished"]["failed"] == false)
-    };
-    snapshot(&mut client, finished);
-    std::thread::sleep(std::time::Duration::from_millis(400));
+    // Claude Code stopped it and keeps it: it is in the history, stopped,
+    // and is archived from there once its work is safe.
+    snapshot(&mut client, |e| !lists(e, KEY));
+    let deadline = Instant::now() + WAIT;
+    while history(&mut client) != [(KEY.to_string(), "stopped".to_string())] {
+        assert!(Instant::now() < deadline, "{:?}", history(&mut client));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
     fs::remove_file(fake.root.join("dirty")).unwrap();
     let done = client.request("session_archive", json!({"session": KEY}));
     assert!(done.get("result").is_some(), "{done}");
-    let after = snapshot(&mut client, |e| !lists(e, KEY));
-    assert_eq!(after["archived"][0]["key"], KEY);
+    let after = snapshot(&mut client, |e| e["archived"][0]["key"] == KEY);
+    assert!(!lists(&after, KEY));
+    assert!(history(&mut client).is_empty());
     assert_eq!(calls(&fake), ["rm abcd1234", "rm abcd1234"]);
-    let file = archive_of(&find(&fake, "archived.json").unwrap());
-    assert!(file.get("kept").is_none(), "{file}");
+}
+
+#[test]
+fn a_stopped_session_is_resumed_from_the_history() {
+    let fake = Fake::start("th-archive-4");
+    claude(&fake, "idle");
+    fs::copy(
+        fake.root.join("stopped.json"),
+        fake.root.join("agents.json"),
+    )
+    .unwrap();
+    let mut client = fake.connect();
+    client.request("subscribe", Value::Null);
+    let deadline = Instant::now() + WAIT;
+    while history(&mut client).is_empty() {
+        assert!(Instant::now() < deadline);
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    // A Codex thread is resumed by writing to it.
+    let codex = client.request("session_resume", json!({"session": "cx:th-archive-4"}));
+    assert_ne!(codex["error"]["code"], Value::Null, "{codex}");
+    // Its folder is gone, and so is its project's.
+    let refused = client.request("session_resume", json!({"session": KEY}));
+    assert_eq!(refused["error"]["code"], "resume_failed", "{refused}");
+    fs::create_dir_all(fake.root.join("gone")).unwrap();
+    let back = client.request("session_resume", json!({"session": KEY}));
+    assert!(back.get("result").is_some(), "{back}");
+    snapshot(&mut client, |e| lists(e, KEY));
+    assert!(history(&mut client).iter().all(|(key, _)| key != KEY));
+    assert_eq!(calls(&fake), ["--bg --resume s-1"]);
 }
 
 fn archive_of(file: &std::path::Path) -> Value {
