@@ -126,7 +126,7 @@ impl MainView {
             .child(splitter(cx.weak_entity(), &DETAIL, Edge::Left, width))
     }
 
-    fn session_section(&self, session: &Session) -> Div {
+    pub(super) fn session_section(&self, session: &Session) -> Div {
         let model = match (&session.model, &session.effort) {
             (Some(model), Some(effort)) => format!("{model} · {effort}"),
             (Some(model), None) => model.clone(),
@@ -173,7 +173,7 @@ impl MainView {
         }
     }
 
-    fn place_section(&self, session: &Session) -> Div {
+    pub(super) fn place_section(&self, session: &Session) -> Div {
         section("CARPETA")
             .child(field("proyecto", session.project.clone()))
             .children(
@@ -187,7 +187,7 @@ impl MainView {
     }
 
     /// The session that launched it and the ones it launched, if any.
-    fn talks_section(&self, session: &Session, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn talks_section(&self, session: &Session, cx: &mut Context<Self>) -> Option<Div> {
         let parent = session.parent.as_deref().and_then(|p| self.session(p));
         let children = self
             .sessions
@@ -312,7 +312,7 @@ impl MainView {
 
 /// The context in use: how much of the model's window, with a bar when its
 /// size is known.
-fn context_section(session: &Session) -> Div {
+pub(super) fn context_section(session: &Session) -> Div {
     let section = section("CONTEXTO");
     let Some(context) = session.facts.context else {
         return section.child(

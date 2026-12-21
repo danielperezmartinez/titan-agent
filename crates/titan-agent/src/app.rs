@@ -55,6 +55,7 @@ mod images;
 mod menu;
 mod messages;
 mod monitor;
+mod narrow;
 mod nav;
 mod rename;
 mod reorder;
@@ -189,6 +190,8 @@ pub struct MainView {
     lane_window_s: i64,
     /// Window width, for views that place things in pixels.
     viewport_w: f32,
+    /// The narrow layout's state (`app/narrow.rs`).
+    narrow: narrow::NarrowUi,
     /// The updater of the daemon and the `[^]` notice.
     update: update_notice::UpdateUi,
     _composer_events: Subscription,
@@ -284,9 +287,15 @@ impl MainView {
                         this.chat_input_changed(cx);
                         cx.notify();
                     }
-                    ComposerEvent::Submit => this.chat_submit(cx),
+                    ComposerEvent::Submit => {
+                        if this.narrow.nav.editor.is_some() {
+                            this.editor_send(cx);
+                        } else {
+                            this.chat_submit(cx);
+                        }
+                    }
                     ComposerEvent::Blurred => {
-                        this.blur_composer = true;
+                        this.field_blurred(cx);
                         cx.notify();
                     }
                     ComposerEvent::MenuKey(key) => this.chat_menu_key(*key, cx),
@@ -415,6 +424,7 @@ impl MainView {
             monitor_tab: MonitorTab::from_env(),
             lane_window_s: monitor::LANE_WINDOWS[0],
             viewport_w: 1440.,
+            narrow: narrow::NarrowUi::new(cx),
             update: update_notice::UpdateUi::new(),
             _composer_events: composer_events,
         }
@@ -540,7 +550,13 @@ impl MainView {
 
     fn root_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
-        if keystroke.modifiers.control && keystroke.key == "n" {
+        if self.is_narrow() {
+            if keystroke.modifiers.control && keystroke.key == "n" {
+                self.open_tab(titan_agent::narrow::Tab::New, window, cx);
+            } else if keystroke.key == "escape" {
+                self.narrow_escape(window, cx);
+            }
+        } else if keystroke.modifiers.control && keystroke.key == "n" {
             self.open_new(window, cx);
         } else if keystroke.key == "f2" {
             if let Selection::Session(key) = self.selection.clone() {
@@ -623,6 +639,7 @@ impl splitter::SplitHost for MainView {
 impl Render for MainView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.viewport_w = f32::from(window.viewport_size().width);
+        self.settle_layout(window, cx);
         if self.focus_terminal {
             self.focus_terminal = false;
             if self.body == SessionBody::Chat {
@@ -643,8 +660,22 @@ impl Render for MainView {
             let handle = self.new.brief.read(cx).focus_handle(cx);
             handle.focus(window, cx);
         }
-        let nav = self.nav(window, cx);
-        let center = self.center(window, cx);
+        let narrow = self.is_narrow();
+        let (header, body) = if narrow {
+            (None, self.narrow_body(window, cx))
+        } else {
+            let nav = self.nav(window, cx);
+            let center = self.center(window, cx);
+            let body = div().flex().flex_grow_1().min_h(px(0.)).child(nav).child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_grow_1()
+                    .min_w(px(0.))
+                    .child(center),
+            );
+            (Some(self.header(cx)), body)
+        };
         div()
             .id("main")
             .key_context("Main")
@@ -671,16 +702,14 @@ impl Render for MainView {
             .font_family(theme::FONT)
             .font_features(gpui::FontFeatures::disable_ligatures())
             .text_size(px(14.))
-            .child(self.header(cx))
+            .children(header)
             .child(
-                div().flex().flex_grow_1().min_h(px(0.)).child(nav).child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_grow_1()
-                        .min_w(px(0.))
-                        .child(center),
-                ),
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_grow_1()
+                    .min_h(px(0.))
+                    .child(body),
             )
             .children(self.context_menu_layer(cx))
     }

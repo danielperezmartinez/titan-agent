@@ -104,6 +104,11 @@ pub(super) fn markdown_text(painter: &mut Painter, text: &str) -> Div {
                 .child(painter.text("", code.join("\n"), Vec::new())),
             // Wider than the window, it scrolls sideways: broken lines would
             // not read as a table.
+            // In the narrow window nothing scrolls sideways: it wraps.
+            MdLine::Table(rows) if painter.wrap => div()
+                .my(px(4.))
+                .line_height(px(17.))
+                .child(painter.text("", rows.join("\n"), Vec::new())),
             MdLine::Table(rows) => div().child(
                 div()
                     .id(SharedString::from(format!("{}-table-{n}", painter.id())))

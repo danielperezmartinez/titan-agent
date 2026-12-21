@@ -18,6 +18,7 @@ use titan_agent::chat::{ChatView, Pick, agent_field_hint, agent_status_line, can
 use titan_agent::chat_look::{Look, Row, look_rows};
 use titan_agent::composer_menu;
 use titan_agent::conversation::crumb_name;
+use titan_agent::narrow::{NARROW_CHAT_LINE, NARROW_CHAT_TEXT};
 use titan_agent_core::chat::{ChatAnswer, ChatStatus};
 use titan_agent_core::discovery::codex_session;
 use titan_agent_core::images::label;
@@ -28,7 +29,8 @@ use crate::theme::{self, color, hairline};
 
 use super::chat_blocks::{LINE, fold_line, item_block, link, working_line};
 use super::chat_menu::MenuUi;
-use super::chat_requests::{Others, menu_overlay, request_block, terminal_wait_block};
+use super::chat_menu::menu_overlay;
+use super::chat_requests::{Others, request_block, terminal_wait_block};
 use super::chat_select::Selecting;
 use super::images::{Attached, WAIT_IMAGES, kept};
 use super::rename::can_rename;
@@ -384,8 +386,15 @@ impl MainView {
     }
 
     /// The body of a session with a chat: the conversation, the requests,
-    /// the queue, the status line and the field.
-    pub(super) fn chat_body(&mut self, session: &Session, cx: &mut Context<Self>) -> Div {
+    /// the queue, the status line and the field. In the narrow window
+    /// (`narrow`) the text is bigger, nothing scrolls sideways and there is
+    /// no field: its view writes in the editor.
+    pub(super) fn chat_body(
+        &mut self,
+        session: &Session,
+        narrow: bool,
+        cx: &mut Context<Self>,
+    ) -> Div {
         self.ask_pictures();
         let Some(chat) = self.chat.as_mut() else {
             return div();
@@ -448,6 +457,7 @@ impl MainView {
         let ids = rows.iter().map(|row| row.id(&view.items).to_string());
         let asked = view.state.requests.iter().map(|r| r.id.clone());
         let mut painter = chat.select.painter(ids.chain(asked));
+        painter.wrap = narrow;
         let mut blocks: Vec<AnyElement> = rows
             .iter()
             .enumerate()
@@ -599,7 +609,7 @@ impl MainView {
                     .child(self.chat_composer.clone()),
             )
             .when_some(menu, |d, (rows, selected, kind)| {
-                d.child(menu_overlay(rows, selected, kind, cx))
+                d.child(menu_overlay(rows, selected, kind, false, cx))
             });
         div()
             .flex()
@@ -624,8 +634,14 @@ impl MainView {
                             .overflow_y_scroll()
                             .track_scroll(&scroll)
                             .py(px(16.))
-                            .text_size(px(13.))
-                            .line_height(px(LINE))
+                            .map(|d| {
+                                if narrow {
+                                    d.text_size(px(NARROW_CHAT_TEXT))
+                                        .line_height(px(NARROW_CHAT_LINE))
+                                } else {
+                                    d.text_size(px(13.)).line_height(px(LINE))
+                                }
+                            })
                             .cursor_text()
                             .on_mouse_down(
                                 MouseButton::Left,
@@ -657,7 +673,7 @@ impl MainView {
                         .children(queue),
                 )
             })
-            .child(field)
+            .when(!narrow, |d| d.child(field))
     }
 }
 

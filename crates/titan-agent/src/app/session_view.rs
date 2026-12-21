@@ -115,7 +115,7 @@ impl MainView {
             });
         if self.body == SessionBody::Chat {
             self.ensure_chat(&session.key);
-            let chat = self.chat_body(session, cx);
+            let chat = self.chat_body(session, false, cx);
             return self.beside_detail(bar, div().child(chat), session, cx);
         }
         if let SessionBody::Monitor { task } = self.body.clone() {

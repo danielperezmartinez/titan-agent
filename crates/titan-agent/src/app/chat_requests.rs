@@ -9,10 +9,7 @@ use gpui::{
     Window, div, prelude::*, px,
 };
 use titan_agent::chat::{Pick, next_tab, pick_answers, tab_label};
-use titan_agent::composer_menu::TriggerKind;
-use titan_agent_core::chat::{
-    ChatAnswer, ChatRequest, MenuAction, MenuEntry, Question, RequestKind,
-};
+use titan_agent_core::chat::{ChatAnswer, ChatRequest, Question, RequestKind};
 
 use crate::theme::{self, color, hairline};
 
@@ -171,7 +168,23 @@ fn answer_button(id: String, label: &'static str, primary: bool, danger: bool) -
         .child(label)
 }
 
-/// A request that waits for the user, with its buttons.
+/// A button of a request as the narrow window wants it when `stacked`: the
+/// whole width and 52 px high.
+fn tall(button: Stateful<Div>, stacked: bool) -> Stateful<Div> {
+    if stacked {
+        button
+            .w_full()
+            .min_h(px(52.))
+            .flex()
+            .items_center()
+            .justify_center()
+    } else {
+        button
+    }
+}
+
+/// A request that waits for the user, with its buttons. In the narrow
+/// window (`painter.wrap`) its buttons are stacked.
 pub(super) fn request_block(
     painter: &mut Painter,
     request: &ChatRequest,
@@ -181,18 +194,21 @@ pub(super) fn request_block(
     cx: &mut Context<MainView>,
 ) -> AnyElement {
     let id = request.id.clone();
+    let stacked = painter.wrap;
     let decide = |label: &'static str,
                   answer: ChatAnswer,
                   primary: bool,
                   danger: bool,
                   cx: &mut Context<MainView>| {
         let request = id.clone();
-        answer_button(format!("answer-{id}-{label}"), label, primary, danger).on_click(cx.listener(
-            move |this, _: &ClickEvent, _, cx| {
-                this.answer_request(&request, answer.clone());
-                cx.notify();
-            },
-        ))
+        tall(
+            answer_button(format!("answer-{id}-{label}"), label, primary, danger),
+            stacked,
+        )
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            this.answer_request(&request, answer.clone());
+            cx.notify();
+        }))
     };
     let frame = div()
         .mx(px(16.))
@@ -207,6 +223,7 @@ pub(super) fn request_block(
         div()
             .flex()
             .flex_wrap()
+            .when(stacked, |d| d.flex_col())
             .gap(px(8.))
             .mt(px(8.))
             .child(decide(
@@ -284,6 +301,7 @@ pub(super) fn request_block(
             .child(
                 div()
                     .flex()
+                    .when(stacked, |d| d.flex_col())
                     .gap(px(8.))
                     .mt(px(8.))
                     .child(decide(
@@ -301,22 +319,28 @@ pub(super) fn request_block(
         // reason, approved in the terminal (no hook can approve it).
         RequestKind::Plan { plan } => {
             let request_id = request.id.clone();
-            let reject = answer_button(format!("answer-{id}-reject"), "rechazar", false, true)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    let reason = this.chat_composer.read(cx).text().trim().to_string();
-                    if reason.is_empty() {
-                        return;
-                    }
-                    this.answer_request(&request_id, ChatAnswer::Reject { reason });
-                    this.chat_composer.update(cx, |c, cx| c.clear(cx));
-                    cx.notify();
-                }));
+            let reject = tall(
+                answer_button(format!("answer-{id}-reject"), "rechazar", false, true),
+                stacked,
+            )
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                let reason = this.chat_composer.read(cx).text().trim().to_string();
+                if reason.is_empty() {
+                    return;
+                }
+                this.answer_request(&request_id, ChatAnswer::Reject { reason });
+                this.chat_composer.update(cx, |c, cx| c.clear(cx));
+                cx.notify();
+            }));
             let request_id = request.id.clone();
-            let approve = answer_button(
-                format!("answer-{id}-terminal"),
-                "[t] aprobar en el terminal",
-                true,
-                false,
+            let approve = tall(
+                answer_button(
+                    format!("answer-{id}-terminal"),
+                    "[t] aprobar en el terminal",
+                    true,
+                    false,
+                ),
+                stacked,
             )
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.answer_request(&request_id, ChatAnswer::Terminal);
@@ -330,6 +354,7 @@ pub(super) fn request_block(
                     div()
                         .flex()
                         .flex_wrap()
+                        .when(stacked, |d| d.flex_col())
                         .gap(px(8.))
                         .mt(px(8.))
                         .child(approve)
@@ -345,7 +370,8 @@ pub(super) fn request_block(
                 .into_any_element()
         }
         RequestKind::Question { questions } => {
-            question_block(frame, request, questions, choices, others, tab, cx)
+            let at = (choices, others, tab, stacked);
+            question_block(frame, request, questions, at, cx)
         }
     }
 }
@@ -388,13 +414,20 @@ fn title(text: String) -> Div {
 /// The questions of a request. Several go in tabs, as in Claude Code's
 /// terminal: one question at a time, and a last tab to review the answers
 /// and send them.
+/// What a question block shows: the picks, the «otra» fields, the tab and
+/// whether its buttons are stacked.
+type QuestionState<'a> = (
+    &'a HashMap<QuestionAt, Pick>,
+    &'a HashMap<QuestionAt, Entity<Composer>>,
+    usize,
+    bool,
+);
+
 fn question_block(
     frame: Div,
     request: &ChatRequest,
     questions: &[Question],
-    choices: &HashMap<QuestionAt, Pick>,
-    others: &HashMap<QuestionAt, Entity<Composer>>,
-    tab: usize,
+    (choices, others, tab, stacked): QuestionState,
     cx: &mut Context<MainView>,
 ) -> AnyElement {
     let picked = picks(&request.id, questions, choices);
@@ -435,11 +468,14 @@ fn question_block(
                 cx: &mut Context<MainView>| match answers {
         Some(answers) => {
             let request = request.id.clone();
-            answer_button(
-                format!("answer-{}-send", request),
-                "[ok] responder",
-                true,
-                false,
+            tall(
+                answer_button(
+                    format!("answer-{}-send", request),
+                    "[ok] responder",
+                    true,
+                    false,
+                ),
+                stacked,
             )
             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.answer_request(
@@ -451,15 +487,18 @@ fn question_block(
                 cx.notify();
             }))
         }
-        None => answer_button(
-            format!("answer-{}-wait", request.id),
-            if tabbed {
-                "faltan respuestas"
-            } else {
-                "elige una opción"
-            },
-            false,
-            false,
+        None => tall(
+            answer_button(
+                format!("answer-{}-wait", request.id),
+                if tabbed {
+                    "faltan respuestas"
+                } else {
+                    "elige una opción"
+                },
+                false,
+                false,
+            ),
+            stacked,
         ),
     };
     // The review: each question with its answer, and the button.
@@ -543,6 +582,7 @@ fn question_block(
                 .mt(px(6.))
                 .px(px(8.))
                 .py(px(6.))
+                .when(stacked, |d| d.min_h(px(56.)).items_center())
                 .border_1()
                 .rounded(px(4.))
                 .border_color(if selected {
@@ -583,24 +623,35 @@ fn question_block(
                 }),
         );
     }
-    let mut foot = div().flex().flex_wrap().gap(px(8.)).mt(px(8.));
+    let mut foot = div()
+        .flex()
+        .flex_wrap()
+        .when(stacked, |d| d.flex_col())
+        .gap(px(8.))
+        .mt(px(8.));
     if tabbed {
         if tab > 0 {
             foot = foot.child(
-                answer_button(format!("qprev-{}", request.id), "← anterior", false, false)
-                    .on_click(go_to_tab(&request.id, tab - 1, cx)),
+                tall(
+                    answer_button(format!("qprev-{}", request.id), "← anterior", false, false),
+                    stacked,
+                )
+                .on_click(go_to_tab(&request.id, tab - 1, cx)),
             );
         }
         foot = foot.child(
-            answer_button(
-                format!("qnext-{}", request.id),
-                if tab + 1 == count {
-                    "revisar y enviar →"
-                } else {
-                    "siguiente →"
-                },
-                answered(question).is_some(),
-                false,
+            tall(
+                answer_button(
+                    format!("qnext-{}", request.id),
+                    if tab + 1 == count {
+                        "revisar y enviar →"
+                    } else {
+                        "siguiente →"
+                    },
+                    answered(question).is_some(),
+                    false,
+                ),
+                stacked,
             )
             .on_click(go_to_tab(&request.id, tab + 1, cx)),
         );
@@ -650,106 +701,4 @@ pub(super) fn terminal_wait_block(queued: bool, cx: &mut Context<MainView>) -> A
         )
         .child(div().flex().mt(px(8.)).child(open))
         .into_any_element()
-}
-
-/// The `/` or `@` menu, floating over the field.
-pub(super) fn menu_overlay(
-    rows: Vec<(usize, MenuEntry)>,
-    selected: usize,
-    kind: TriggerKind,
-    cx: &mut Context<MainView>,
-) -> Div {
-    let mut menu = div()
-        .absolute()
-        .bottom(px(114.))
-        .left(px(16.))
-        .w(px(560.))
-        .py(px(4.))
-        .bg(color(theme::SURFACE_ELEVATED))
-        .border_1()
-        .border_color(color(theme::HAIRLINE_STRONG))
-        .rounded(px(4.))
-        .text_size(px(12.));
-    if rows.is_empty() {
-        return menu.child(
-            div()
-                .px(px(12.))
-                .py(px(5.))
-                .text_color(color(theme::MUTE))
-                .child(match kind {
-                    TriggerKind::Slash => "sin comandos que encajen",
-                    TriggerKind::At => "sin ficheros que encajen",
-                }),
-        );
-    }
-    let mut group = String::new();
-    // `index`: the row's place among the matching entries.
-    for (index, entry) in rows {
-        if entry.group != group {
-            group = entry.group.clone();
-            menu = menu.child(
-                div()
-                    .px(px(12.))
-                    .pt(px(6.))
-                    .pb(px(2.))
-                    .text_size(px(11.))
-                    .text_color(color(theme::STONE))
-                    .child(group.to_uppercase()),
-            );
-        }
-        let on = index == selected;
-        menu = menu.child(
-            div()
-                .id(SharedString::from(format!("menu-{index}")))
-                .flex()
-                .gap(px(12.))
-                .px(px(12.))
-                .py(px(5.))
-                .cursor_pointer()
-                // Every row has the bar's room, so the chosen one does not
-                // move its text.
-                .border_l_2()
-                .border_color(if on {
-                    color(theme::ACCENT)
-                } else {
-                    gpui::rgba(0)
-                })
-                .when(on, |d| d.bg(color(theme::SURFACE)))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    let shown = this
-                        .chat
-                        .as_ref()
-                        .and_then(|c| c.menu.as_ref())
-                        .and_then(|m| m.shown.get(index).copied());
-                    if let Some(shown) = shown {
-                        this.accept_entry(shown, cx);
-                    }
-                    cx.notify();
-                }))
-                .child(
-                    div()
-                        .w(px(180.))
-                        .flex_none()
-                        .text_color(color(theme::INK))
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(entry.label),
-                )
-                .child(
-                    div()
-                        .flex_grow_1()
-                        .min_w(px(0.))
-                        .text_color(color(theme::MUTE))
-                        .overflow_hidden()
-                        .text_ellipsis()
-                        .whitespace_nowrap()
-                        .child(entry.description),
-                )
-                .when(matches!(entry.action, MenuAction::Terminal { .. }), |d| {
-                    d.child(div().text_color(color(theme::MUTE)).child("[t]"))
-                }),
-        );
-    }
-    menu
 }
