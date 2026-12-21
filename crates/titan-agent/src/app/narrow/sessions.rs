@@ -300,6 +300,7 @@ impl MainView {
         let id = SharedString::from(format!("narrow-project-{root}"));
         div()
             .flex()
+            .flex_none()
             .items_center()
             .gap(px(8.))
             .h(px(48.))
@@ -376,6 +377,7 @@ impl MainView {
             .role(Role::Button)
             .flex()
             .flex_col()
+            .flex_none()
             .justify_center()
             .gap(px(2.))
             .min_h(px(64.))

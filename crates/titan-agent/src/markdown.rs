@@ -25,6 +25,9 @@ pub enum MdLine {
     /// A table, already drawn: its lines, with every column as wide as its
     /// widest cell.
     Table(Vec<String>),
+    /// A table in the narrow window ([`parse_narrow`]): each row as its
+    /// cells with their column's header, `(header, cell)`.
+    Records(Vec<Vec<(String, String)>>),
     /// `---`, `***` or `___`.
     Rule,
     /// An empty line.
@@ -44,6 +47,16 @@ pub enum Inline {
 /// The lines of `text`. An unclosed fence runs to the end (the text may
 /// still be streaming).
 pub fn parse(text: &str) -> Vec<MdLine> {
+    parse_in(text, false)
+}
+
+/// [`parse`] for a narrow window, where nothing scrolls sideways: a table
+/// comes as [`MdLine::Records`], one per row under its header.
+pub fn parse_narrow(text: &str) -> Vec<MdLine> {
+    parse_in(text, true)
+}
+
+fn parse_in(text: &str, records: bool) -> Vec<MdLine> {
     let mut lines = Vec::new();
     let mut code: Option<Vec<String>> = None;
     let source: Vec<&str> = text.lines().collect();
@@ -74,7 +87,11 @@ pub fn parse(text: &str) -> Vec<MdLine> {
                 rows.push(cells(row));
                 next += 1;
             }
-            lines.push(MdLine::Table(draw_table(rows, columns)));
+            lines.push(if records {
+                MdLine::Records(as_records(rows))
+            } else {
+                MdLine::Table(draw_table(rows, columns))
+            });
             continue;
         }
         lines.push(parse_line(line));
@@ -83,6 +100,20 @@ pub fn parse(text: &str) -> Vec<MdLine> {
         lines.push(MdLine::Code(block));
     }
     lines
+}
+
+/// The rows of a table under its header, without the empty cells.
+fn as_records(mut rows: Vec<Vec<String>>) -> Vec<Vec<(String, String)>> {
+    let header = rows.remove(0);
+    rows.into_iter()
+        .map(|row| {
+            row.into_iter()
+                .enumerate()
+                .filter(|(_, cell)| !cell.is_empty())
+                .map(|(i, cell)| (header.get(i).cloned().unwrap_or_default(), cell))
+                .collect()
+        })
+        .collect()
 }
 
 /// Characters of a cell in one line of a table; a longer one takes more

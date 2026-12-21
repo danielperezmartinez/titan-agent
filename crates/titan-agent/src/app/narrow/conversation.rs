@@ -155,6 +155,7 @@ impl MainView {
         let stop = session.key.clone();
         div()
             .flex()
+            .flex_col()
             .flex_none()
             .gap(px(8.))
             .px(px(12.))
@@ -164,7 +165,7 @@ impl MainView {
             .when_some(
                 self.notice.clone().filter(|(_, error)| *error),
                 |d, (text, _)| {
-                    d.flex_col().child(
+                    d.child(
                         div()
                             .text_size(px(12.))
                             .text_color(color(theme::DANGER))
@@ -175,6 +176,7 @@ impl MainView {
             .child(
                 div()
                     .flex()
+                    .w_full()
                     .gap(px(8.))
                     .child(
                         div()

@@ -81,6 +81,10 @@ pub(super) struct NarrowUi {
     pub sessions_scroll: ScrollHandle,
     pub inbox_scroll: ScrollHandle,
     pub teams_scroll: ScrollHandle,
+    /// Screenshots only (`TITAN_AGENT_DEMO_NARROW`): the tab (`inbox`,
+    /// `teams`) or layer of the selected session (`detail`, `editor`)
+    /// opened once the window is narrow.
+    demo: Option<String>,
     _answer_events: Subscription,
 }
 
@@ -115,6 +119,7 @@ impl NarrowUi {
             sessions_scroll: ScrollHandle::new(),
             inbox_scroll: ScrollHandle::new(),
             teams_scroll: ScrollHandle::new(),
+            demo: std::env::var("TITAN_AGENT_DEMO_NARROW").ok(),
             _answer_events: events,
         }
     }
@@ -182,6 +187,7 @@ impl MainView {
                 }
                 self.narrow.seen = session;
             }
+            self.demo_narrow(window, cx);
             // Only the editor writes to the session: the chat's field is
             // not painted elsewhere and must not keep the focus.
             if self.narrow.nav.editor.is_none() {
@@ -191,6 +197,27 @@ impl MainView {
                 }
             }
         }
+    }
+
+    /// Screenshots only: what `TITAN_AGENT_DEMO_NARROW` asks for, once
+    /// it can be opened.
+    fn demo_narrow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(demo) = self.narrow.demo.clone() else {
+            return;
+        };
+        let session = self.narrow.nav.session().map(str::to_string);
+        match (demo.as_str(), session) {
+            ("inbox", _) => self.open_tab(Tab::Inbox, window, cx),
+            ("teams", _) => self.open_tab(Tab::Teams, window, cx),
+            ("detail", Some(_)) => {
+                self.narrow.nav.open_detail();
+            }
+            ("editor", Some(key)) => self.open_editor(&key, window, cx),
+            // The session is not there yet.
+            ("detail" | "editor", None) => return,
+            _ => {}
+        }
+        self.narrow.demo = None;
     }
 
     /// A field of the narrow window has the focus: the tab bar hides.

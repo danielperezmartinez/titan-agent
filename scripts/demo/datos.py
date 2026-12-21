@@ -63,7 +63,7 @@ CLAUDE = [
     # id, sessionId, cwd, kind, status, state, name, minutes ago, model
     ("d1r3c70r", "00000000-0000-4000-8000-0000000000d1", SSH, "background", "busy", None,
      "titan-ssh: sftp renombrar", 25, "claude-opus-5-5"),
-    ("r3v1s4r0", "00000000-0000-4000-8000-0000000000d2", SSH, "interactive", "idle", None,
+    ("r3v1s4r0", "00000000-0000-4000-8000-0000000000d2", SSH, "interactive", "waiting", "blocked",
      "repasar el changelog", 80, "claude-sonnet-5-5"),
     ("w3bn0t45", "00000000-0000-4000-8000-0000000000d3", WEB, "background", "waiting", "blocked",
      "web-notas: maqueta del editor", 12, "claude-opus-5-5"),
@@ -211,6 +211,23 @@ write(os.path.join(DIR, "hook-plan.json"), json.dumps({
     "hook_event_name": "PermissionRequest", "tool_name": "ExitPlanMode",
     "tool_input": {"plan": "## Plan\n\n1. Leer `hosts.toml` del equipo\n2. Fusionar sin duplicados\n"
                             "3. Subir el máximo a 64 y probarlo"}}, ensure_ascii=False))
+
+# More requests at once, of other sessions, for the narrow window's inbox
+# (scenes estrecho-*): a command of «repasar el changelog», which waits, and
+# an edit of «maqueta del editor». A hook of a session without a dialog is
+# taken as answered in the terminal (settle).
+write(os.path.join(DIR, "hook-orden.json"), json.dumps({
+    "session_id": "00000000-0000-4000-8000-0000000000d2", "cwd": SSH,
+    "hook_event_name": "PermissionRequest", "tool_name": "Bash",
+    "tool_input": {"command": "git log --oneline v0.6.0..HEAD", "description": "Lista los cambios desde la 0.6.0"}},
+    ensure_ascii=False))
+write(os.path.join(DIR, "hook-edicion.json"), json.dumps({
+    "session_id": "00000000-0000-4000-8000-0000000000d3", "cwd": WEB,
+    "hook_event_name": "PermissionRequest", "tool_name": "Edit",
+    "tool_input": {"file_path": os.path.join(WEB, "src", "editor", "barra.css"),
+                   "old_string": ".barra {\n  width: 240px;\n}\n",
+                   "new_string": ".barra {\n  width: 280px;\n  border-right: 1px solid var(--linea);\n}\n"}},
+    ensure_ascii=False))
 
 # --- Team of titan-ssh: team.toml and events --------------------------------
 

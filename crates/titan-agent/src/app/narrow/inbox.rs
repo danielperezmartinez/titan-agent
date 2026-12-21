@@ -150,6 +150,7 @@ impl MainView {
         div()
             .flex()
             .flex_col()
+            .flex_none()
             .mx(px(12.))
             .my(px(6.))
             .border_1()
@@ -208,7 +209,14 @@ impl MainView {
             }
             RequestKind::Files { paths, diff, .. } => {
                 let (lines, added, removed) = diff_body(diff);
-                out.push(say(format!("quiere editar {}", paths.join(", "))));
+                let cwd = self
+                    .sessions
+                    .iter()
+                    .find(|s| s.key == session)
+                    .map(|s| s.cwd.clone())
+                    .unwrap_or_default();
+                let shown: Vec<&str> = paths.iter().map(|p| relative(p, &cwd)).collect();
+                out.push(say(format!("quiere editar {}", shown.join(", "))));
                 out.push(
                     div()
                         .flex()
@@ -635,4 +643,14 @@ impl MainView {
             answer,
         });
     }
+}
+
+/// `path` from the session's folder, when it is inside.
+fn relative<'a>(path: &'a str, cwd: &str) -> &'a str {
+    if cwd.is_empty() {
+        return path;
+    }
+    path.strip_prefix(cwd)
+        .and_then(|rest| rest.strip_prefix(['/', '\\']))
+        .unwrap_or(path)
 }

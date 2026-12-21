@@ -21,17 +21,17 @@ fn key(name: &str, text: Option<&str>, control: bool, alt: bool, shift: bool) ->
 fn c4_size_accepts_inclusive_bounds_and_rejects_other_forms() {
     for (input, expected) in [
         ("1100x800", (1100, 800)),
-        ("640x480", (640, 480)),
+        ("320x320", (320, 320)),
         ("7680x4320", (7680, 4320)),
-        ("640x4320", (640, 4320)),
-        ("7680x480", (7680, 480)),
+        ("320x4320", (320, 4320)),
+        ("7680x320", (7680, 320)),
     ] {
         assert_eq!(parse_size(input), Ok(expected), "{input:?}");
     }
     for input in [
-        "639x800",
+        "319x800",
         "7681x800",
-        "1100x479",
+        "1100x319",
         "1100x4321",
         "0x0",
         "",

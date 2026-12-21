@@ -11,8 +11,10 @@ use std::collections::BTreeMap;
 use gpui::{
     AnyElement, ClickEvent, Context, Div, FontWeight, Role, SharedString, div, prelude::*, px,
 };
+use titan_agent::conversation::crumb_name;
 use titan_agent::narrow::{TEAMS_SCOPE, Tab, TeamCard, now_line, team_cards};
 use titan_agent_core::monitor::Message;
+use titan_agent_core::project::project_name;
 use titan_agent_core::session::{AgentCli, SessionState};
 use titan_agent_core::team::USER;
 use titan_agent_core::time::ago;
@@ -175,9 +177,12 @@ impl MainView {
                     .whitespace_nowrap()
                     .overflow_hidden()
                     .text_ellipsis()
-                    .child(match &card.director_name {
-                        Some(name) => format!("[#] {} › {name}", card.project),
-                        None => format!("[#] {}", card.project),
+                    .child({
+                        let project = project_name(&card.project);
+                        match &card.director_name {
+                            Some(name) => format!("[#] {project} › {}", crumb_name(name, &project)),
+                            None => format!("[#] {project}"),
+                        }
                     }),
             );
         let cli_of = |id: &str| board.agents.iter().find(|a| a.id == id).and_then(|a| a.cli);
@@ -279,6 +284,7 @@ impl MainView {
         div()
             .flex()
             .flex_col()
+            .flex_none()
             .mx(px(12.))
             .my(px(6.))
             .border_1()

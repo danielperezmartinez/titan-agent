@@ -7,7 +7,7 @@
 use std::ops::Range;
 
 use gpui::{Div, FontStyle, FontWeight, HighlightStyle, SharedString, div, prelude::*, px};
-use titan_agent::markdown::{Inline, MdLine, inline, parse};
+use titan_agent::markdown::{Inline, MdLine, inline, parse, parse_narrow};
 
 use crate::theme::{self, color, hairline};
 
@@ -44,7 +44,12 @@ fn styled(line: &str) -> (String, Vec<(Range<usize>, HighlightStyle)>) {
 /// The agent's text, line by line.
 pub(super) fn markdown_text(painter: &mut Painter, text: &str) -> Div {
     let mut lines = div().flex().flex_col().text_color(color(theme::BODY));
-    for (n, line) in parse(text).into_iter().enumerate() {
+    let parsed = if painter.wrap {
+        parse_narrow(text)
+    } else {
+        parse(text)
+    };
+    for (n, line) in parsed.into_iter().enumerate() {
         let line = match line {
             MdLine::Heading { level, text } => {
                 let (text, marks) = styled(&text);
@@ -103,12 +108,26 @@ pub(super) fn markdown_text(painter: &mut Painter, text: &str) -> Div {
                 .bg(color(theme::TERMINAL_BG))
                 .child(painter.text("", code.join("\n"), Vec::new())),
             // Wider than the window, it scrolls sideways: broken lines would
-            // not read as a table.
-            // In the narrow window nothing scrolls sideways: it wraps.
-            MdLine::Table(rows) if painter.wrap => div()
-                .my(px(4.))
-                .line_height(px(17.))
-                .child(painter.text("", rows.join("\n"), Vec::new())),
+            // not read as a table. In the narrow window each row is a record.
+            MdLine::Records(rows) => {
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .my(px(4.))
+                    .children(rows.into_iter().map(|row| {
+                        let text = row
+                            .into_iter()
+                            .map(|(header, cell)| format!("{header}: {cell}"))
+                            .collect::<Vec<_>>()
+                            .join("\n");
+                        div()
+                            .pl(px(10.))
+                            .border_l_2()
+                            .border_color(hairline())
+                            .child(painter.text("", text, Vec::new()))
+                    }))
+            }
             MdLine::Table(rows) => div().child(
                 div()
                     .id(SharedString::from(format!("{}-table-{n}", painter.id())))
