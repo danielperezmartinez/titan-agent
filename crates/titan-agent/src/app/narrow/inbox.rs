@@ -160,27 +160,38 @@ impl MainView {
                     .text_color(color(theme::ACCENT))
                     .child("abrir"),
             );
+        // The `warning` stripe is the card's top edge, inside its radius.
         div()
             .flex()
             .flex_col()
             .flex_none()
             .mx(px(12.))
             .my(px(6.))
-            .border_1()
+            .pt(px(2.))
             .rounded(px(4.))
-            .border_color(hairline())
+            .bg(color(theme::WARNING))
             .overflow_hidden()
-            .child(div().h(px(2.)).bg(color(theme::WARNING)))
-            .child(header)
             .child(
                 div()
                     .flex()
                     .flex_col()
-                    .gap(px(8.))
-                    .px(px(12.))
-                    .pb(px(12.))
-                    .text_size(px(13.))
-                    .children(self.request_body(pending, cx)),
+                    .bg(color(theme::CANVAS))
+                    .border_l_1()
+                    .border_r_1()
+                    .border_b_1()
+                    .border_color(hairline())
+                    .rounded_b(px(4.))
+                    .child(header)
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(8.))
+                            .px(px(12.))
+                            .pb(px(12.))
+                            .text_size(px(13.))
+                            .children(self.request_body(pending, cx)),
+                    ),
             )
     }
 
@@ -229,12 +240,22 @@ impl MainView {
                     .map(|s| s.cwd.clone())
                     .unwrap_or_default();
                 let shown: Vec<&str> = paths.iter().map(|p| relative(p, &cwd)).collect();
-                out.push(say(format!("quiere editar {}", shown.join(", "))));
+                out.push(say("quiere editar".into()));
                 out.push(
                     div()
                         .flex()
                         .items_center()
-                        .gap(px(12.))
+                        .gap(px(10.))
+                        .h(px(44.))
+                        .child(
+                            div()
+                                .min_w(px(0.))
+                                .whitespace_nowrap()
+                                .overflow_hidden()
+                                .text_ellipsis()
+                                .text_color(color(theme::INK))
+                                .child(shown.join(", ")),
+                        )
                         .child(
                             div()
                                 .text_color(color(theme::SUCCESS))
@@ -284,10 +305,15 @@ impl MainView {
             }
             RequestKind::Plan { plan } => {
                 out.push(say("propone un plan".into()));
+                let plain = plan_text(plan);
                 let shown: String = if open {
-                    plan.clone()
+                    plain.clone()
                 } else {
-                    plan.lines().take(PLAN_LINES).collect::<Vec<_>>().join("\n")
+                    plain
+                        .lines()
+                        .take(PLAN_LINES)
+                        .collect::<Vec<_>>()
+                        .join("\n")
                 };
                 out.push(
                     div()
@@ -295,10 +321,11 @@ impl MainView {
                         .child(shown)
                         .into_any_element(),
                 );
-                if plan.lines().count() > PLAN_LINES {
+                if plain.lines().count() > PLAN_LINES {
                     out.push(
                         div()
                             .flex()
+                            .ml(px(-8.))
                             .child(self.fold_button(
                                 &fold,
                                 if open {
@@ -495,7 +522,7 @@ impl MainView {
                         .child(
                             div()
                                 .flex_none()
-                                .text_color(color(theme::ACCENT))
+                                .text_color(color(if chosen { theme::ACCENT } else { theme::MUTE }))
                                 .child(mark),
                         )
                         .child(
@@ -690,4 +717,14 @@ fn relative<'a>(path: &'a str, cwd: &str) -> &'a str {
     path.strip_prefix(cwd)
         .and_then(|rest| rest.strip_prefix(['/', '\\']))
         .unwrap_or(path)
+}
+
+/// A plan as plain lines: its headings without `#`, its code without
+/// backticks (the inbox shows it folded, not as a document).
+fn plan_text(plan: &str) -> String {
+    plan.lines()
+        .map(|line| line.trim_start_matches('#').trim_start().replace('`', ""))
+        .skip_while(|line| line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n")
 }

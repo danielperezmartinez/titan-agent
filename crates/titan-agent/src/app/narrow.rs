@@ -203,6 +203,10 @@ impl MainView {
                 }
             }
         }
+        if layout == Layout::Narrow {
+            // The tab bar stays until the user touches the brief.
+            self.focus_brief = false;
+        }
         if layout == Layout::Narrow && std::mem::take(&mut self.narrow.escape_pending) {
             self.narrow_escape(window, cx);
         }

@@ -186,6 +186,14 @@ impl MainView {
                     }),
             );
         let cli_of = |id: &str| board.agents.iter().find(|a| a.id == id).and_then(|a| a.cli);
+        // Who talks, by the agent's name (opus, sol…) as in the monitor.
+        let name_of = |id: &str| {
+            board
+                .agents
+                .iter()
+                .find(|a| a.id == id)
+                .map_or_else(|| id.to_string(), |a| a.title.clone())
+        };
         let now = match now_line(board, self.now_ms) {
             Some(line) => div()
                 .flex()
@@ -198,7 +206,7 @@ impl MainView {
                         .child(
                             div()
                                 .text_color(color(cli_color(cli_of(&line.from))))
-                                .child(line.from.clone()),
+                                .child(name_of(&line.from)),
                         )
                         .child(
                             div()
@@ -212,7 +220,7 @@ impl MainView {
                         .child(
                             div()
                                 .text_color(color(cli_color(cli_of(&line.to))))
-                                .child(line.to.clone()),
+                                .child(name_of(&line.to)),
                         ),
                 )
                 .child(

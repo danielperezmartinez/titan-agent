@@ -73,7 +73,7 @@ stop() {
 # Scenes: name, description and the variables the window reads. Each scene
 # sets its own variables here, so a capture never depends on the caller's
 # shell splitting words.
-SCENES="inicio arrastrar arrastrado rueda-arbol rueda-chat barra-chat ancho menu-sesion menu-proyecto archivar archivada recuperada detalle-ancho detalle-cerrado renombrar campo-markdown campo-deshacer terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes ajustes-hook grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho chat-desplegado chat-claude chat-plan chat-pregunta chat-preguntas chat-preguntas-varias chat-preguntas-revisar chat-espera chat-otra chat-otra-enviada chat-seleccion chat-imagenes chat-imagenes-enviadas nueva-imagen codex codex-desplegado codex-respuesta act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes estrecho-sesiones estrecho-filtro estrecho-bajo estrecho-bandeja estrecho-plan estrecho-equipos estrecho-nueva estrecho-nueva-menu estrecho-conversacion estrecho-pregunta estrecho-editor estrecho-editor-menu estrecho-detalle"
+SCENES="inicio arrastrar arrastrado rueda-arbol rueda-chat barra-chat ancho menu-sesion menu-proyecto archivar archivada recuperada detalle-ancho detalle-cerrado renombrar campo-markdown campo-deshacer terminal filtro nueva nueva-teclas nueva-estrecho nueva-menu nueva-error lanzar directora directora-monitor directora-encargos dos-equipos resumen resumen-sin-directora monitor-sin-directora borrador-proyecto proyectos-estrecho ajustes ajustes-hook grafo carriles mesa hilo hilo-largo chat-cola chat-aprobacion chat-menu chat-ficheros chat-estrecho chat-desplegado chat-claude chat-plan chat-pregunta chat-preguntas chat-preguntas-varias chat-preguntas-revisar chat-espera chat-otra chat-otra-enviada chat-seleccion chat-imagenes chat-imagenes-enviadas nueva-imagen codex codex-desplegado codex-respuesta act-lista act-estrecho act-descarga act-confirmar act-aplicando act-fallo act-atras act-daemon act-ajustes estrecho-sesiones estrecho-filtro estrecho-bajo estrecho-bandeja estrecho-plan estrecho-equipos estrecho-nueva estrecho-nueva-menu estrecho-conversacion estrecho-pregunta estrecho-editor estrecho-editor-menu estrecho-detalle estrecho-respondida"
 
 # From the header of recetas to the upper half of titan-ssh (1440x900).
 # The pause lets the sessions arrive: before, the header is elsewhere.
@@ -166,6 +166,7 @@ describe() {
     estrecho-editor) echo "ventana estrecha: editor a pantalla completa con texto de varias líneas" ;;
     estrecho-editor-menu) echo "ventana estrecha: editor con el menú de comandos /" ;;
     estrecho-detalle) echo "ventana estrecha: detalle de una sesión a pantalla completa" ;;
+    estrecho-respondida) echo "ventana estrecha: una orden permitida desde «te necesita», en «respondidas»" ;;
     *) return 1 ;;
   esac
 }
@@ -264,6 +265,7 @@ scene_env() {
     estrecho-pregunta) scene_env chat-pregunta; export TITAN_AGENT_DEMO_SIZE=450x900 ;;
     estrecho-editor) scene_env chat-claude; export TITAN_AGENT_DEMO_SIZE=450x900 TITAN_AGENT_DEMO_NARROW=editor TITAN_AGENT_DEMO_KEYS="{pause 3000}Cambia solo el orden de la lista:{enter}{enter}- primero los tests{enter}luego el código{enter}{enter}{enter}Sin tocar el servidor." ;;
     estrecho-editor-menu) scene_env chat-claude; export TITAN_AGENT_DEMO_SIZE=450x900 TITAN_AGENT_DEMO_NARROW=editor TITAN_AGENT_DEMO_KEYS="{pause 3000}/m" ;;
+    estrecho-respondida) export TITAN_AGENT_DEMO_SIZE=450x900 TITAN_AGENT_DEMO_NARROW=inbox TITAN_AGENT_DEMO_KEYS="{pause 3000}{down 122 243}{up 122 243}{pause 1500}"; DEMO_HOOK=orden ;;
     estrecho-detalle) scene_env chat-claude; export TITAN_AGENT_DEMO_SIZE=450x900 TITAN_AGENT_DEMO_NARROW=detail ;;
     *) die "escena desconocida: $1 (demo.sh escenas)" ;;
   esac

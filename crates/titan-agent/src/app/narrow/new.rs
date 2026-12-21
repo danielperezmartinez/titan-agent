@@ -72,7 +72,9 @@ impl MainView {
                 .border_color(if on { color(theme::ACCENT) } else { hairline() })
                 .bg(color(theme::SURFACE))
                 .cursor_pointer()
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    // The brief gives up the focus while a menu is open.
+                    this.focus.focus(window, cx);
                     this.new.menu = if this.new.menu == Some(menu) {
                         None
                     } else {
@@ -178,15 +180,7 @@ impl MainView {
                     .font_weight(FontWeight::BOLD)
                     .child("ENCARGO"),
             )
-            .child(
-                div()
-                    .h(px(BRIEF_H))
-                    .p(px(8.))
-                    .border_1()
-                    .rounded(px(4.))
-                    .border_color(hairline())
-                    .child(self.new.brief.clone()),
-            );
+            .child(div().h(px(BRIEF_H)).child(self.new.brief.clone()));
         div()
             .flex()
             .flex_col()

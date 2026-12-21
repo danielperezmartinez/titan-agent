@@ -256,10 +256,12 @@ impl MainView {
                 this.focus.focus(window, cx);
                 cx.notify();
             }));
-        let bar = top_bar(Some(back), title("detalle"), Vec::new());
         let Some(session) = self.shown_session(key) else {
+            let bar = top_bar(Some(back), title("detalle"), Vec::new());
             return div().flex().flex_col().size_full().child(bar);
         };
+        let name = crumb_name(&session.name, &session.project).to_string();
+        let bar = top_bar(Some(back), title(format!("detalle · {name}")), Vec::new());
         let _ = window;
         div().flex().flex_col().size_full().child(bar).child(
             div()

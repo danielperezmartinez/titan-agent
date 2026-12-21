@@ -323,19 +323,21 @@ impl MainView {
                     .child(name),
             )
             .when(missing, |d| {
-                d.child(
+                d.pr(px(16.)).child(
                     div()
                         .text_size(px(12.))
                         .text_color(color(theme::WARNING))
                         .child("carpeta borrada"),
                 )
             })
-            .child(
-                div()
-                    .text_size(px(12.))
-                    .text_color(color(theme::MUTE))
-                    .child(count.to_string()),
-            )
+            .when(!missing, |d| {
+                d.child(
+                    div()
+                        .text_size(px(12.))
+                        .text_color(color(theme::MUTE))
+                        .child(count.to_string()),
+                )
+            })
             .when(!missing, |d| {
                 d.child(touch(id, "[+]", theme::ACCENT).on_click(cx.listener(
                     move |this, _: &ClickEvent, window, cx| {
@@ -379,9 +381,8 @@ impl MainView {
             .flex_col()
             .flex_none()
             .justify_center()
-            .gap(px(2.))
             .min_h(px(64.))
-            .py(px(8.))
+            .py(px(4.))
             .pl(px(16. + depth as f32 * 16.))
             .pr(px(16.))
             .when(selected, |d| d.bg(color(theme::SURFACE)))
@@ -395,10 +396,10 @@ impl MainView {
                     .items_center()
                     .gap(px(8.))
                     .text_size(px(14.))
+                    .line_height(px(20.))
                     .child(state_mark(session.state, self.now_ms))
                     .child(
                         div()
-                            .flex_grow_1()
                             .min_w(px(0.))
                             .whitespace_nowrap()
                             .overflow_hidden()
@@ -406,9 +407,16 @@ impl MainView {
                             .text_color(color(theme::INK))
                             .child(crumb_name(&session.name, &session.project).to_string()),
                     )
+                    // Who directs a team, as in the wide tree.
                     .when(director, |d| {
-                        d.child(div().text_color(color(theme::ACCENT)).child("[*]"))
+                        d.child(
+                            div()
+                                .flex_none()
+                                .text_color(color(theme::SUCCESS))
+                                .child("[*]"),
+                        )
                     })
+                    .child(div().flex_grow_1())
                     .child(
                         div()
                             .flex_none()
@@ -422,6 +430,7 @@ impl MainView {
                     .flex()
                     .items_center()
                     .gap(px(8.))
+                    .h(px(18.))
                     .text_size(px(12.))
                     .child(agent_pill(session.agent, None, agent))
                     .child(
@@ -437,6 +446,7 @@ impl MainView {
             .child(
                 div()
                     .text_size(px(12.))
+                    .line_height(px(18.))
                     .whitespace_nowrap()
                     .overflow_hidden()
                     .text_ellipsis()
