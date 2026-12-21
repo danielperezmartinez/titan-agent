@@ -1,5 +1,7 @@
 //! Claude Code sessions, from `claude agents --json` and, for the model shown
-//! in the agent pill, the tail of each session's local transcript. Nothing
+//! in the agent pill and the facts of the detail panel, the tail of each
+//! session's local transcript. Who launched each one comes from the roster
+//! of Claude Code's daemon, of which only that is read (ADR-0024). Nothing
 //! else under `~/.claude` is read (no credentials, ADR-0001).
 
 use std::collections::HashMap;
@@ -10,8 +12,9 @@ use std::process::{Command, Stdio};
 use std::time::{Duration, Instant, SystemTime};
 
 use titan_agent_core::discovery::{
-    claude_project_dir, last_model_in_transcript, parse_claude_agents,
+    claude_parents, claude_project_dir, last_model_in_transcript, parse_claude_agents,
 };
+use titan_agent_core::facts::{TranscriptFacts, transcript_facts};
 use titan_agent_core::session::Session;
 
 /// Bytes read from the end of a transcript to find the last model.
@@ -20,16 +23,24 @@ const TRANSCRIPT_TAIL: u64 = 256 * 1024;
 pub struct ClaudeSource {
     command: String,
     projects_dir: Option<PathBuf>,
-    /// Model per transcript, refreshed when the file changes.
-    models: HashMap<PathBuf, (SystemTime, Option<String>)>,
+    roster: Option<PathBuf>,
+    /// Session id → the one that launched it. Kept once seen: the roster
+    /// lists only the sessions that run.
+    parents: HashMap<String, String>,
+    /// Facts per transcript, refreshed when the file changes.
+    facts: HashMap<PathBuf, (SystemTime, TranscriptFacts)>,
 }
 
 impl ClaudeSource {
     pub fn new(command: String, home: Option<PathBuf>) -> ClaudeSource {
         ClaudeSource {
             command,
-            projects_dir: home.map(|home| home.join(".claude").join("projects")),
-            models: HashMap::new(),
+            projects_dir: home
+                .as_ref()
+                .map(|home| home.join(".claude").join("projects")),
+            roster: home.map(|home| home.join(".claude").join("daemon").join("roster.json")),
+            parents: HashMap::new(),
+            facts: HashMap::new(),
         }
     }
 
@@ -39,34 +50,76 @@ impl ClaudeSource {
             Duration::from_secs(15),
         )?;
         let mut sessions = parse_claude_agents(&output)?;
+        if let Some(text) = self
+            .roster
+            .as_ref()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+        {
+            self.parents.extend(claude_parents(&text));
+        }
         for session in &mut sessions {
             let Some(full_id) = session.key.strip_prefix("cl:") else {
                 continue;
             };
+            if let Some(parent) = self.parents.get(full_id) {
+                session.parent = Some(format!("cl:{parent}"));
+            }
             if let Some(dir) = &self.projects_dir {
-                let path = dir
-                    .join(claude_project_dir(&session.cwd))
-                    .join(format!("{full_id}.jsonl"));
-                session.model = self.model(&path);
+                let path = transcript(dir, &session.cwd, full_id);
+                let facts = self.facts(&path);
+                session.model = facts.model;
+                session.effort = facts.effort;
+                session.facts.permission = facts.permission;
+                session.facts.context = facts.context;
             }
         }
         Ok(sessions)
     }
 
-    fn model(&mut self, path: &Path) -> Option<String> {
-        let modified = std::fs::metadata(path).and_then(|m| m.modified()).ok()?;
-        if let Some((seen, model)) = self.models.get(path)
+    fn facts(&mut self, path: &Path) -> TranscriptFacts {
+        let Ok(modified) = std::fs::metadata(path).and_then(|m| m.modified()) else {
+            return TranscriptFacts::default();
+        };
+        if let Some((seen, facts)) = self.facts.get(path)
             && *seen == modified
         {
-            return model.clone();
+            return facts.clone();
         }
-        let model = read_tail(path, TRANSCRIPT_TAIL)
-            .ok()
-            .and_then(|tail| last_model_in_transcript(&tail));
-        self.models
-            .insert(path.to_path_buf(), (modified, model.clone()));
-        model
+        let mut facts = TranscriptFacts::default();
+        if let Ok(tail) = read_tail(path, TRANSCRIPT_TAIL) {
+            facts = transcript_facts(&tail);
+            if facts.model.is_none() {
+                facts.model = last_model_in_transcript(&tail);
+            }
+        }
+        // One huge line can fill the tail: what was known still holds.
+        if let Some((_, before)) = self.facts.remove(path) {
+            facts.model = facts.model.or(before.model);
+            facts.effort = facts.effort.or(before.effort);
+            facts.permission = facts.permission.or(before.permission);
+            facts.context = facts.context.or(before.context);
+        }
+        self.facts
+            .insert(path.to_path_buf(), (modified, facts.clone()));
+        facts
     }
+}
+
+/// The transcript of a session: in the folder of its project or, when the
+/// session moved (its worktree is gone), in the one that has it.
+pub fn transcript(projects: &Path, cwd: &str, id: &str) -> PathBuf {
+    let name = format!("{id}.jsonl");
+    let expected = projects.join(claude_project_dir(cwd)).join(&name);
+    if expected.exists() {
+        return expected;
+    }
+    std::fs::read_dir(projects)
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|dir| dir.path().join(&name))
+        .find(|path| path.exists())
+        .unwrap_or(expected)
 }
 
 fn read_tail(path: &Path, bytes: u64) -> std::io::Result<String> {

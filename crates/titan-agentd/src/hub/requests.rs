@@ -22,6 +22,12 @@ pub fn describe(request: &Request) -> Option<String> {
         Request::Detach { terminal } => format!("detach {terminal}"),
         Request::CloseTerminal { terminal } => format!("close_terminal {terminal}"),
         Request::Stop { session } => format!("stop {session}"),
+        // Not the name: the user wrote it.
+        Request::SessionRename { session, .. } => format!("session_rename {session}"),
+        Request::SessionArchive { session, stop } => {
+            format!("session_archive {session} (stop {stop})")
+        }
+        Request::SessionRestore { session } => format!("session_restore {session}"),
         Request::OpenFolder { session } => format!("open_folder {session}"),
         Request::Launch { token, spec, .. } => {
             format!("launch {:?} {} (token {token})", spec.agent, spec.model)
@@ -34,10 +40,18 @@ pub fn describe(request: &Request) -> Option<String> {
         Request::UpdateDismiss => "update_dismiss".into(),
         Request::ProjectAdd { path } => format!("project_add {path}"),
         Request::ProjectRemove { root } => format!("project_remove {root}"),
+        Request::ProjectOpen { root } => format!("project_open {root}"),
+        Request::ProjectMove { root, before } => match before {
+            Some(before) => format!("project_move {root} before {before}"),
+            None => format!("project_move {root} to the end"),
+        },
         // Never the text the user writes nor its answers.
         Request::ChatOpen { session } => format!("chat_open {session}"),
         Request::ChatClose { session } => format!("chat_close {session}"),
         Request::ChatSend { session, .. } => format!("chat_send {session}"),
+        Request::ImageAdd { data } => format!("image_add ({} bytes en base64)", data.len()),
+        Request::ImageGet { name } => format!("image_get {name}"),
+        Request::ClaudeHook { enable } => format!("claude_hook (enable {enable:?})"),
         Request::ChatUnqueue { session, .. } => format!("chat_unqueue {session}"),
         Request::ChatInterrupt { session } => format!("chat_interrupt {session}"),
         Request::ChatAnswer {
@@ -119,6 +133,7 @@ mod tests {
                 permission: "read-only".into(),
                 brief: "private brief".into(),
                 settings: None,
+                images: Vec::new(),
             },
             command: "codex -- 'private brief'".into(),
         };

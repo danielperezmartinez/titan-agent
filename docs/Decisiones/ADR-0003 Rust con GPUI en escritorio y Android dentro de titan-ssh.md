@@ -1,14 +1,14 @@
 ---
 Nombre: Rust con GPUI en escritorio y Android dentro de titan-ssh
 Número: 3
-Estado: Aceptada
+Estado: Reemplazada
 Resumen: 'titan-agent se escribe en Rust para minimizar memoria y CPU. En escritorio (Linux y Windows) la interfaz usa GPUI, el framework de Zed que también ha elegido Discord, porque Zed ya integra un terminal completo sobre él. Android no tiene app propia: será un plugin de titan-ssh que controla el equipo por SSH, y llega después del escritorio.'
 Decisión: Rust + GPUI para la app de escritorio (Linux y Windows); el acceso desde Android se hará como plugin de titan-ssh, después del escritorio.
 Consecuencias: GPUI no tiene soporte oficial para móvil ni un campo de texto incluido, y su API cambia entre versiones. Hará falta un protocolo entre el equipo y titan-ssh para el control remoto, que se decide aparte.
 Reemplaza: []
-Reemplazada por: []
+Reemplazada por: ["[[ADR-0023 Rust con GPUI y móvil por las apps remotas de titan-ssh]]"]
 Fecha de creación: 2026-11-14T12:58:56+01:00
-Última modificación: 2026-11-14T12:58:56+01:00
+Última modificación: 2026-12-17T09:20:00+01:00
 ---
 
 # ADR-0003 · Rust con GPUI en escritorio y Android dentro de titan-ssh

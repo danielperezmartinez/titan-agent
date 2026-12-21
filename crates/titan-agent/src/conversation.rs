@@ -126,15 +126,10 @@ pub fn folder_choices(
 
 /// The sessions a project's summary lists: its live ones, in the order of
 /// the tree (`project_tree` without filter), children after their parent.
-pub fn summary_sessions(
-    root: &str,
-    sessions: &[Session],
-    projects: &[ProjectInfo],
-    teams: &[titan_agent_core::protocol::TeamTask],
-) -> Vec<String> {
+pub fn summary_sessions(root: &str, sessions: &[Session], projects: &[ProjectInfo]) -> Vec<String> {
     use titan_agent_core::tree::{NavRow, project_tree};
     let trim = |s: &str| s.trim_end_matches('/').to_string();
-    project_tree(sessions, projects, teams, "")
+    project_tree(sessions, projects, "")
         .into_iter()
         .skip_while(|row| !matches!(row, NavRow::Project { root: r, .. } if trim(r) == trim(root)))
         .skip(1)
@@ -183,9 +178,10 @@ pub fn task_hint(run: &TeamRun, now_ms: i64) -> String {
     format!("{round} · {}", ago(run.last_ts_ms, now_ms))
 }
 
-/// A session's name in the monitor's crumb `[#] proyecto › directora`:
-/// without the `proyecto: ` prefix the launches give it (the crumb already
-/// names the project), so two directors of one project read apart.
+/// A session's name where its project is already in view (the tree, the
+/// summary, the session's bar, the monitor's crumb): without the
+/// `proyecto: ` prefix that names given by hand and those of older launches
+/// have.
 pub fn crumb_name<'a>(name: &'a str, project: &str) -> &'a str {
     name.strip_prefix(project)
         .and_then(|rest| rest.strip_prefix(':'))

@@ -1,14 +1,14 @@
 ---
 Nombre: Lanzar sesiones desde la app con salvaguardas
 Número: 2
-Estado: Aceptada
+Estado: Reemplazada
 Resumen: titan-agent puede crear sesiones nuevas de Claude Code (`claude --bg`) y de Codex desde un formulario, como hace la vista oficial de `claude agents`, siempre con un encargo escrito por el usuario, un clic suyo por lanzamiento, el binario oficial sin modificar, sin tocar credenciales y mostrando antes el comando exacto.
 Decisión: Adoptar la opción B (formulario que lanza sesiones con los CLI oficiales) con cinco salvaguardas obligatorias.
 Consecuencias: La app no puede programar, repetir, encadenar ni disparar lanzamientos por eventos, ni generar o completar encargos con plantillas. Queda un riesgo residual por la ambigüedad de los Consumer Terms §3.7 sobre el acceso por «script».
 Reemplaza: []
-Reemplazada por: []
+Reemplazada por: ["[[ADR-0016 Lanzar sesiones sin mostrar el comando]]"]
 Fecha de creación: 2026-11-14T12:58:56+01:00
-Última modificación: 2026-11-14T12:58:56+01:00
+Última modificación: 2026-12-16T16:24:47+01:00
 ---
 
 # ADR-0002 · Lanzar sesiones desde la app con salvaguardas

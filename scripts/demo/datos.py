@@ -15,6 +15,7 @@ relative to now so the "working" states look live:
   runs: two directed by "sftp renombrar" (one in progress, one waiting on the
   user) and one by "sincronizar hosts", a second director in a worktree of
   the same project (two teams in one project).
+- imagenes/: two drawn "captures" for the scenes with attached images.
 - config/projects.json: the imported projects (ADR-0014, read by the daemon
   through TITAN_AGENT_CONFIG_DIR): titan-ssh, recetas (no sessions, but a
   team task with no director session: the daemon finds it because recetas
@@ -27,8 +28,10 @@ sessions, users, hosts or paths in it.
 
 import json
 import os
+import struct
 import sys
 import time
+import zlib
 
 if len(sys.argv) != 2:
     sys.exit("usage: datos.py <dir>")
@@ -62,7 +65,7 @@ CLAUDE = [
      "titan-ssh: sftp renombrar", 25, "claude-opus-5-5"),
     ("r3v1s4r0", "00000000-0000-4000-8000-0000000000d2", SSH, "interactive", "idle", None,
      "repasar el changelog", 80, "claude-sonnet-5-5"),
-    ("w3bn0t45", "00000000-0000-4000-8000-0000000000d3", WEB, "background", "busy", "blocked",
+    ("w3bn0t45", "00000000-0000-4000-8000-0000000000d3", WEB, "background", "waiting", "blocked",
      "web-notas: maqueta del editor", 12, "claude-opus-5-5"),
     ("5yncd1r3", "00000000-0000-4000-8000-0000000000d4", SYNC, "background", "idle", None,
      "titan-ssh: sincronizar hosts", 40, "claude-opus-5-5"),
@@ -78,8 +81,15 @@ def cl_user(uuid, text):
     return cl({"type": "user", "uuid": uuid, "message": {"role": "user", "content": text}})
 
 
+# Tokens in the context of the session being written.
+CONTEXT = [0]
+
+
 def cl_assistant(uuid, model, parts):
-    return cl({"type": "assistant", "uuid": uuid, "message": {"model": model, "content": parts}})
+    return cl({"type": "assistant", "uuid": uuid, "effort": "high",
+               "message": {"model": model, "content": parts,
+                           "usage": {"input_tokens": 2, "cache_read_input_tokens": CONTEXT[0],
+                                     "cache_creation_input_tokens": 998}}})
 
 
 def cl_result(uuid, tool, text, error=False):
@@ -97,7 +107,10 @@ def cl_conversation(sid, model):
             cl_assistant("s3", model, [{"type": "tool_use", "id": "st1", "name": "Bash",
                                         "input": {"command": "cargo test -p shared hosts",
                                                   "description": "Tests de hosts"}}]),
-            cl_result("s4", "st1", "test result: ok. 12 passed"),
+            cl_result("s4", "st1", "running 12 tests\ntest hosts::carga ... ok\n"
+                      "test hosts::duplicados ... ok\ntest hosts::orden ... ok\n"
+                      "test hosts::maximo ... ok\ntest hosts::vacio ... ok\n\n"
+                      "test result: ok. 12 passed"),
             cl_assistant("s5", model, [{"type": "tool_use", "id": "st2", "name": "Edit",
                                         "input": {"file_path": "crates/shared/src/hosts.rs",
                                                   "old_string": "const MAX: usize = 32;",
@@ -111,6 +124,18 @@ def cl_conversation(sid, model):
             cl_assistant("s8", model, [{"type": "text", "text":
                 "## Hosts sincronizados\n\n- **3 nuevos**: `nas`, `rpi-salon`, `vps-2`\n"
                 "- 1 renombrado: `old-vps` → `vps-1`\n\nSubo el máximo a 64 en `hosts.rs`."}]),
+            cl_user("s9", "Compara las dos opciones para los duplicados.\n\n"
+                          "Ten en cuenta:\n- el orden de la lista\n- los alias"),
+            cl_assistant("s10", model, [{"type": "text", "text":
+                "Las dos quitan los duplicados, pero no conservan lo mismo.\n\n"
+                "La primera recorre la lista una vez.\nLa segunda la ordena antes, y por eso pierde el "
+                "orden que le dio el usuario.\n\n"
+                "| Opción | Orden | Alias |\n|---|---|---|\n"
+                "| Conjunto de vistos | se conserva | gana el primero |\n"
+                "| Ordenar y comparar | se pierde | gana el último |\n\n"
+                "```rust\nlet mut vistos = HashSet::new();\n"
+                "hosts.retain(|h| vistos.insert(h.nombre.clone()));\n```\n\n"
+                "1. Uso la primera.\n2. Añado un test con alias repetidos."}]),
             end,
         ]
     if sid.endswith("d3"):
@@ -137,12 +162,53 @@ for short, sid, cwd, kind, status, state, name, ago, model in CLAUDE:
     agents.append(entry)
     transcript = os.path.join(HOME, ".claude", "projects", escaped(cwd), sid + ".jsonl")
     # Compact JSON: the daemon looks for `"model":"claude-…"` in the tail.
-    write(transcript, "\n".join(cl_conversation(sid, model)) + "\n")
+    CONTEXT[0] = {"d1r3c70r": 742_000, "5yncd1r3": 181_000}.get(short, 63_000)
+    mode = cl({"type": "permission-mode", "permissionMode": "auto"})
+    write(transcript, "\n".join(cl_conversation(sid, model) + [mode]) + "\n")
 write(os.path.join(DIR, "agents.json"), json.dumps(agents))
-# The input of a Claude Code hook with a plan (scene chat-plan).
+# The roster of Claude Code's daemon: «sincronizar hosts» was launched by
+# «sftp renombrar» and hangs from it in the tree (ADR-0024). Invented keys.
+write(os.path.join(HOME, ".claude", "daemon", "roster.json"), json.dumps({"proto": 1, "workers": {
+    "5yncd1r3": {"sessionId": "00000000-0000-4000-8000-0000000000d4", "rvAuth": "demo",
+                 "dispatch": {"env": {"CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS":
+                                      "00000000-0000-4000-8000-0000000000d1"}}},
+    "d1r3c70r": {"sessionId": "00000000-0000-4000-8000-0000000000d1",
+                 "dispatch": {"env": {"CLAUDE_CODE_LAUNCHED_BY_SESSION_IDS": ","}}}}}))
+
+# The inputs of Claude Code's hook: a plan and a question (scenes chat-plan and
+# chat-pregunta).
+write(os.path.join(DIR, "hook-pregunta.json"), json.dumps({
+    "session_id": "00000000-0000-4000-8000-0000000000d3", "cwd": WEB,
+    "hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion",
+    "tool_input": {"questions": [{"question": "¿Dónde pongo la barra lateral?", "header": "Barra",
+        "multiSelect": False, "options": [
+            {"label": "Izquierda", "description": "como en la maqueta"},
+            {"label": "Derecha", "description": "junto a la vista previa"}]}]}}, ensure_ascii=False))
+# Several questions, one of several options and one long (scenes
+# chat-preguntas*).
+write(os.path.join(DIR, "hook-preguntas.json"), json.dumps({
+    "session_id": "00000000-0000-4000-8000-0000000000d3", "cwd": WEB,
+    "hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion",
+    "tool_input": {"questions": [
+        {"question": "¿Dónde pongo la barra lateral?", "header": "Barra", "multiSelect": False,
+         "options": [{"label": "Izquierda", "description": "como en la maqueta"},
+                     {"label": "Derecha", "description": "junto a la vista previa"}]},
+        {"question": "¿Qué paneles entran en la primera versión del editor?", "header": "Paneles",
+         "multiSelect": True,
+         "options": [{"label": "Esquema", "description": "los títulos del documento, para saltar entre ellos"},
+                     {"label": "Vista previa", "description": "el resultado a la derecha mientras se escribe, "
+                      "con el mismo estilo que la página publicada y desplazándose a la vez que el texto"},
+                     {"label": "Historial", "description": "las versiones guardadas"}]},
+        {"question": "Las notas sueltas de la maqueta, las capturas viejas y los dos ficheros de estilos "
+                     "que ya no se usan siguen en la carpeta del editor: ¿los borro ahora en este mismo "
+                     "cambio o los dejo para una tarea aparte cuando el editor esté terminado?",
+         "header": "Limpieza", "multiSelect": False,
+         "options": [{"label": "Borrarlos ahora", "description": "un cambio más grande, pero la carpeta queda limpia"},
+                     {"label": "Tarea aparte", "description": "este cambio solo trae el editor"}]}]}},
+    ensure_ascii=False))
 write(os.path.join(DIR, "hook-plan.json"), json.dumps({
-    "session_id": "00000000-0000-4000-8000-0000000000d4", "cwd": SYNC,
-    "hook_event_name": "PreToolUse", "tool_name": "ExitPlanMode",
+    "session_id": "00000000-0000-4000-8000-0000000000d3", "cwd": WEB,
+    "hook_event_name": "PermissionRequest", "tool_name": "ExitPlanMode",
     "tool_input": {"plan": "## Plan\n\n1. Leer `hosts.toml` del equipo\n2. Fusionar sin duplicados\n"
                             "3. Subir el máximo a 64 y probarlo"}}, ensure_ascii=False))
 
@@ -337,6 +403,54 @@ threads = {
                            "params": {"threadId": "th-web", "turnId": "w1", "itemId": "fc-web",
                                       "startedAtMs": 0}}},
 }
+# A Codex session with every kind of activity: a finished turn (folded) and
+# one that runs and asks without waiting (scenes codex*).
+def ran(command, out="", ms=186, code=0, actions=None):
+    return dict(cmd(command, code), aggregatedOutput=out, durationMs=ms,
+                commandActions=actions or [{"type": "unknown", "command": command}])
+
+
+PARSER = [{"type": "read", "command": "cat", "name": "parser.rs", "path": "src/parser.rs"}]
+FIND = [{"type": "search", "command": "rg", "query": "quantity", "path": "src"}]
+threads["th-codex"] = {
+    "cwd": RECETAS, "source": "cli", "active": True, "name": "cantidades con fracciones",
+    "preview": "acepta fracciones en las cantidades", "updated": NOW_S - 20, "model": "gpt-6.1-sol",
+    "ended": {"k1": {"status": "completed", "startedAt": NOW_S - 1500, "completedAt": NOW_S - 1252,
+                     "durationMs": 248_000}},
+    "started": NOW_S - 42,
+    "items": [
+        ("k1", user("Haz que las recetas acepten cantidades como «1/2 taza».")),
+        ("k1", agent("Miro primero cómo se leen hoy las cantidades.")),
+        ("k1", ran("cat src/parser.rs", "pub fn quantity(text: &str) -> Option<f64> {\n    text.parse().ok()\n}",
+                   12, 0, PARSER)),
+        ("k1", ran("rg quantity src", "src/parser.rs:1:pub fn quantity\nsrc/shop.rs:40:quantity(", 9, 0, FIND)),
+        ("k1", {"type": "webSearch", "query": "unicode vulgar fractions",
+                "action": {"type": "search", "queries": ["unicode vulgar fractions"]},
+                "results": [{"title": "Number Forms", "url": "https://example.org/number-forms"}]}),
+        ("k1", {"type": "fileChange", "changes": [{"path": "src/parser.rs", "kind": {"type": "update"},
+                "diff": "@@ -1,3 +1,6 @@\n pub fn quantity(text: &str) -> Option<f64> {\n-    text.parse().ok()\n"
+                        "+    if let Some((top, bottom)) = text.split_once('/') {\n"
+                        "+        return Some(top.parse::<f64>().ok()? / bottom.parse::<f64>().ok()?);\n"
+                        "+    }\n+    text.parse().ok()\n }"}]}),
+        ("k1", ran("cargo test parser", "running 6 tests\ntest parser::half ... ok\ntest parser::third ... ok\n"
+                   "test parser::plain ... ok\ntest parser::empty ... ok\ntest result: ok. 6 passed", 2140)),
+        ("k1", agent("Las cantidades aceptan fracciones como `1/2`.\n\n- `quantity` divide las dos partes.\n"
+                     "- Los **6 tests** del lector pasan.")),
+        ("k2", user("Ahora la lista de la compra, y que sume medias tazas.")),
+        ("k2", agent("Reviso cómo suma la lista y qué dice la guía de medidas.")),
+        ("k2", ran("cat src/shop.rs", "pub fn total() {}", 8, 0,
+                   [{"type": "read", "command": "cat", "name": "shop.rs", "path": "src/shop.rs"}])),
+        ("k2", {"type": "mcpToolCall", "server": "guia", "tool": "buscar", "arguments": {"texto": "taza"},
+                "status": "completed", "result": {"content": [{"type": "text", "text": "1 taza = 240 ml"}]}}),
+        ("k2", ran("cargo test shop", "test shop::sum_halves ... FAILED", 3300, 101)),
+        ("k2", {"type": "agentMessage", "id": "ask-demo", "delivery": "async",
+                "text": "¿Cómo muestro las sumas?",
+                "questions": [{"title": "¿Cómo muestro las sumas en la lista?",
+                               "options": ["Como fracción: 1 1/2", "Con decimales: 1,5"]}]}),
+        ("k2", {"type": "collabAgentToolCall", "tool": "spawnAgent", "status": "completed",
+                "prompt": "Busca recetas con medias tazas para los tests", "agentsStates": {}}),
+        ("k2", agent("Mientras decides, preparo la suma en mililitros.")),
+    ]}
 quota = {"rateLimits": {"limitId": "codex",
                         "primary": {"usedPercent": 22, "windowDurationMins": 300,
                                     "resetsAt": NOW_S + 3 * 3600},
@@ -344,6 +458,38 @@ quota = {"rateLimits": {"limitId": "codex",
                                       "resetsAt": NOW_S + 4 * 86400}}}
 write(os.path.join(DIR, "codex.json"), json.dumps({"threads": threads, "quota": quota},
                                                   ensure_ascii=False))
+
+# --- Images to attach (ADR-0022) --------------------------------------------
+
+
+def png(path, width, height, boxes):
+    """A plain drawing: `boxes` (x, y, w, h, colour), the last one on top."""
+    rows = [[(24, 24, 28)] * width for _ in range(height)]
+    for x, y, w, h, colour in boxes:
+        for row in rows[y:y + h]:
+            row[x:x + w] = [colour] * w
+    raw = b"".join(b"\0" + bytes(c for pixel in row for c in pixel) for row in rows)
+
+    def chunk(kind, data):
+        return (struct.pack(">I", len(data)) + kind + data
+                + struct.pack(">I", zlib.crc32(kind + data)))
+
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "wb") as f:
+        f.write(b"\x89PNG\r\n\x1a\n"
+                + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+                + chunk(b"IDAT", zlib.compress(raw)) + chunk(b"IEND", b""))
+
+
+GREY, LIGHT, GREEN, AMBER = (52, 52, 60), (190, 190, 200), (60, 160, 110), (220, 160, 50)
+png(os.path.join(DIR, "imagenes", "ventana.png"), 960, 600,
+    [(0, 0, 960, 48, GREY), (0, 48, 220, 552, (36, 36, 42))]
+    + [(24, 80 + 44 * n, 150, 14, LIGHT) for n in range(8)]
+    + [(260, 90 + 36 * n, 600 - 70 * (n % 3), 12, LIGHT) for n in range(9)]
+    + [(700, 500, 200, 60, GREEN), (640, 470, 290, 50, AMBER)])
+png(os.path.join(DIR, "imagenes", "movil.png"), 360, 720,
+    [(0, 0, 360, 64, GREY)] + [(24, 100 + 90 * n, 312, 66, GREY) for n in range(5)]
+    + [(40, 120 + 90 * n, 180, 12, LIGHT) for n in range(5)] + [(40, 620, 280, 56, GREEN)])
 
 # --- Imported projects (ADR-0014, projects.json v1) -------------------------
 
@@ -367,4 +513,21 @@ projects = [
 ]
 write(os.path.join(DIR, "config", "projects.json"),
       json.dumps({"version": 1, "projects": projects}, ensure_ascii=False))
+# What the daemon reads of git: the branch of each folder.
+for folder, branch in ((SSH, "main"), (SYNC, "feat/sincronizar-hosts"), (WEB, "feat/editor")):
+    write(os.path.join(folder, ".git", "HEAD"), f"ref: refs/heads/{branch}\n")
+# A session archived some days ago (ADR-0021), for the summary.
+old = {"id": "4rch1v4d", "sessionId": "00000000-0000-4000-8000-0000000000d9", "cwd": SSH,
+       "kind": "background", "status": "idle", "name": "titan-ssh: claves ed25519",
+       "startedAt": NOW_MS - 9 * 86_400_000}
+CONTEXT[0] = 38_000
+write(os.path.join(HOME, ".claude", "projects", escaped(SSH), old["sessionId"] + ".jsonl"), "\n".join([
+    cl_user("k1", "¿Aceptamos claves ed25519?"),
+    cl_assistant("k2", "claude-sonnet-5-5", [{"type": "text", "text": "Sí: ya se aceptan al importar."}]),
+]) + "\n")
+write(os.path.join(DIR, "removed.json"), json.dumps([old]))
+write(os.path.join(DIR, "config", "archived.json"), json.dumps({"version": 1, "sessions": [
+    {"key": "cl:" + old["sessionId"], "agent": "claude_code", "cli_id": old["id"],
+     "name": old["name"], "cwd": SSH, "project_root": SSH, "project": "titan-ssh",
+     "archived_ms": NOW_MS - 2 * 86_400_000}]}))
 print(DIR)

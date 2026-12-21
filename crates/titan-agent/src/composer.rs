@@ -4,14 +4,16 @@
 //! per conversation. Without a window, so its rules can be tested on their
 //! own; the GPUI component (`app/composer.rs`) only paints and routes keys.
 //!
-//! Nothing here completes or rewrites what the user types (ADR-0002): the
-//! only text it adds is the `- ` bullet the user asks for with Shift+Enter
-//! on a list item.
+//! Nothing here completes or rewrites what the user types (ADR-0016): the
+//! only text it adds is the marker the user asks for with Shift+Enter on a
+//! list item or a quote, and the marks of ctrl+b, ctrl+i and ctrl+e.
 
 use std::collections::HashMap;
 use std::ops::Range;
 
 use gpui::Keystroke;
+
+use crate::composer_marks::prefix;
 
 /// Visible lines of the field: it grows with the text up to the maximum
 /// and then scrolls.
@@ -71,13 +73,6 @@ pub fn rows_shown(visual_lines: usize) -> usize {
 /// Pasted text with its line breaks kept as `\n`.
 pub fn normalize_paste(text: &str) -> String {
     text.replace("\r\n", "\n").replace('\r', "\n")
-}
-
-/// Length of the `<tabs>- ` prefix of a list item line, or `None` when the
-/// line is not one.
-fn list_prefix(line: &str) -> Option<usize> {
-    let tabs = line.len() - line.trim_start_matches('\t').len();
-    line[tabs..].starts_with("- ").then_some(tabs + 2)
 }
 
 /// A draft per conversation (session key, or the new session's own key)
@@ -246,6 +241,49 @@ impl ComposerText {
         self.replace(None, "");
     }
 
+    /// Backspace right after the marker of a list item or a quote: takes a
+    /// level of indent away, or the marker. False when it is elsewhere.
+    pub fn leave_item(&mut self) -> bool {
+        let c = self.cursor();
+        let start = self.line_start(c);
+        let line = &self.text[start..self.line_end(c)];
+        let Some(prefix) = prefix(line).filter(|p| c == start + p.len) else {
+            return false;
+        };
+        if !self.selection.is_empty() || self.marked.is_some() {
+            return false;
+        }
+        if line.starts_with('\t') {
+            self.text.remove(start);
+            self.move_to(c - 1);
+        } else {
+            self.replace(Some(start + prefix.indent..c), "");
+        }
+        true
+    }
+
+    /// Puts `mark` around the selection, or takes it away when it is there.
+    /// Without a selection, the cursor stays between the two marks.
+    pub fn toggle_mark(&mut self, mark: &str) {
+        let Range { start, end } = self.selection.clone();
+        self.marked = None;
+        let around = self.text[..start].ends_with(mark) && self.text[end..].starts_with(mark);
+        // `*` next to `**` is not its own mark.
+        let longer = mark.len() == 1
+            && self.text[..start].ends_with(&mark.repeat(2))
+            && !self.text[..start].ends_with(&mark.repeat(3));
+        let from = if around && !longer {
+            self.text.replace_range(end..end + mark.len(), "");
+            self.text.replace_range(start - mark.len()..start, "");
+            start - mark.len()
+        } else {
+            self.text.insert_str(end, mark);
+            self.text.insert_str(start, mark);
+            start + mark.len()
+        };
+        self.selection = from..from + (end - start);
+    }
+
     /// What an editing key does (see [`EditKey`] and [`Effect`]).
     pub fn press(&mut self, key: EditKey, last_sent: Option<&str>) -> Effect {
         if key == EditKey::Enter {
@@ -268,13 +306,13 @@ impl ComposerText {
                 let c = self.cursor();
                 let (start, end) = (self.line_start(c), self.line_end(c));
                 let line = &self.text[start..end];
-                match list_prefix(line) {
+                match prefix(line) {
                     // An empty item ends the list: its bullet goes away.
-                    Some(prefix) if prefix == line.len() && c == end => {
+                    Some(prefix) if prefix.len == line.len() && c == end => {
                         self.replace(Some(start..end), "");
                     }
-                    Some(prefix) if c >= start + prefix => {
-                        let bullet = format!("\n{}- ", &line[..prefix - 2]);
+                    Some(prefix) if c >= start + prefix.len => {
+                        let bullet = format!("\n{}{}", &line[..prefix.indent], prefix.next);
                         self.replace(Some(c..c), &bullet);
                     }
                     _ => self.replace(Some(c..c), "\n"),
@@ -285,7 +323,7 @@ impl ComposerText {
                 self.marked = None;
                 let c = self.cursor();
                 let start = self.line_start(c);
-                if collapsed && list_prefix(&self.text[start..self.line_end(c)]).is_some() {
+                if collapsed && prefix(&self.text[start..self.line_end(c)]).is_some() {
                     self.text.insert(start, '\t');
                     self.move_to(c + 1);
                 } else {
@@ -297,7 +335,7 @@ impl ComposerText {
                 let c = self.cursor();
                 let start = self.line_start(c);
                 let line = &self.text[start..self.line_end(c)];
-                if !collapsed || list_prefix(line).is_none() || !line.starts_with('\t') {
+                if !collapsed || prefix(line).is_none() || !line.starts_with('\t') {
                     return Effect::Nothing;
                 }
                 self.text.remove(start);
@@ -436,6 +474,42 @@ mod tests {
         let mut t = text("- uno", 1);
         t.press(EditKey::ShiftEnter, None);
         assert_eq!(t.text, "-\n uno");
+    }
+
+    #[test]
+    fn numbers_quotes_and_backspace_on_a_marker() {
+        let mut t = text("9. nueve", 8);
+        t.press(EditKey::ShiftEnter, None);
+        assert_eq!(t.text, "9. nueve\n10. ");
+        assert!(t.leave_item());
+        assert_eq!((t.text.as_str(), t.cursor()), ("9. nueve\n", 9));
+        assert!(!t.leave_item());
+        let mut t = text("\t- uno", 3);
+        assert!(t.leave_item());
+        assert_eq!((t.text.as_str(), t.cursor()), ("- uno", 2));
+        assert!(t.leave_item());
+        assert_eq!((t.text.as_str(), t.cursor()), ("uno", 0));
+        let mut t = text("> cita", 6);
+        t.press(EditKey::ShiftEnter, None);
+        assert_eq!(t.text, "> cita\n> ");
+    }
+
+    #[test]
+    fn marks_go_around_the_selection_and_back() {
+        let mut t = text("un ñu", 3);
+        t.select_to(6);
+        t.toggle_mark("**");
+        assert_eq!((t.text.as_str(), t.selected_text()), ("un **ñu**", "ñu"));
+        t.toggle_mark("*");
+        assert_eq!(t.text, "un ***ñu***");
+        t.toggle_mark("*");
+        t.toggle_mark("**");
+        assert_eq!((t.text.as_str(), t.selected_text()), ("un ñu", "ñu"));
+        let mut t = text("", 0);
+        t.toggle_mark("`");
+        assert_eq!((t.text.as_str(), t.cursor()), ("``", 1));
+        t.toggle_mark("`");
+        assert_eq!(t.text, "");
     }
 
     #[test]

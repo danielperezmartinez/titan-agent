@@ -165,6 +165,7 @@ launch = false
         .env("TITAN_AGENTD_POLL_MS", "100")
         .env("FIXTURE_ROOT", &root)
         .env("HOME", &root)
+        .env_remove("XDG_CONFIG_HOME")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

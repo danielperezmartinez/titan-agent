@@ -1,11 +1,11 @@
 ---
 Nombre: Implementar titan-agent v1 por fases
 Estado: En curso
-Resumen: Tarea paraguas de la construcción de titan-agent en cinco fases, cada una usable por sí sola - 0 workspace y equipo del prototipo, 1 daemon + árbol de sesiones + terminal, 2 nueva sesión, 3 herramienta del equipo en Rust + monitor, 4 Android en titan-ssh. Se construye con el equipo del prototipo (Opus dirige, Luna implementa y diseña los tests, Sol revisa).
+Resumen: Tarea paraguas de la construcción de titan-agent en cinco fases, cada una usable por sí sola - 0 workspace y equipo del prototipo, 1 daemon + árbol de sesiones + terminal, 2 nueva sesión, 3 herramienta del equipo en Rust + monitor, 4 interfaz adaptable para el móvil. Se construye con el equipo del prototipo (Opus dirige, Luna implementa y diseña los tests, Sol revisa).
 Decisiones: ''
 Bloqueada: []
 Fecha de creación: 2026-11-14T15:28:51+01:00
-Última modificación: 2026-11-14T17:30:00+01:00
+Última modificación: 2026-12-17T09:20:00+01:00
 ---
 
 # Implementar titan-agent v1 por fases
@@ -18,7 +18,7 @@ decidido está en esta bóveda; no hay acuerdos fuera de ella:
 - Qué es y para qué: [[README#Propósito del proyecto]].
 - Decisiones: [[Decisiones/ADR-0001 Torre de control y no orquestador]],
   [[Decisiones/ADR-0002 Lanzar sesiones desde la app con salvaguardas]],
-  [[Decisiones/ADR-0003 Rust con GPUI en escritorio y Android dentro de titan-ssh]],
+  [[Decisiones/ADR-0023 Rust con GPUI y móvil por las apps remotas de titan-ssh]],
   [[Decisiones/ADR-0004 Daemon titan-agentd e interfaz GPUI como cliente]],
   [[Decisiones/ADR-0005 Herramienta del equipo en Rust dentro de titan-agent]].
 - Aspecto: [[Decisiones visuales/Lenguaje visual heredado de titan-ssh]],
@@ -38,7 +38,8 @@ Cada fase es usable por sí sola y tiene su tarea:
    [[Investigar la cuota restante de cada CLI]])
 2. [[Fase 2 - Nueva sesión con salvaguardas]]
 3. [[Fase 3 - Herramienta del equipo en Rust y monitor]]
-4. [[Fase 4 - Acceso desde Android en titan-ssh]]
+4. [[Fase 4 - Interfaz adaptable para usarla desde el móvil]] (y, en
+   titan-ssh, [[Plugin de titan-ssh para las notificaciones]])
 
 Fuera de las fases, cuando toque: [[Proteger main y configurar el repo al crearlo en GitHub]]
 y [[ADR de distribución antes de la primera versión]].
@@ -62,8 +63,7 @@ y [[ADR de distribución antes de la primera versión]].
 
 ## Criterios de finalización
 
-- Las fases 0 a 3 están `Hecha`; la 4 tiene su propia planificación con
-  titan-ssh.
+- Las fases 0 a 3 están `Hecha`; la 4 tiene su propia planificación.
 
 ## Verificación
 

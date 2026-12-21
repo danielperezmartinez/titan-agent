@@ -71,10 +71,12 @@ def answer(method, p):
         for n, (turn, item) in enumerate(t["items"]):
             item = dict(item, id=item.get("id", f"{tid}-{n}"))
             if not turns or turns[-1]["id"] != turn:
-                turns.append({"id": turn, "status": "completed", "items": []})
+                turns.append({"id": turn, "status": "completed", "items": [],
+                              **t.get("ended", {}).get(turn, {})})
             turns[-1]["items"].append(item)
         if t.get("active") and turns:
             turns[-1]["status"] = "inProgress"
+            turns[-1]["startedAt"] = t.get("started")
         turns.reverse()
         limit = int(p.get("limit") or len(turns))
         return {"data": turns[:limit], "nextCursor": None}
@@ -84,7 +86,7 @@ def answer(method, p):
         return {"data": [{"id": q["id"], "input": [{"type": "text", "text": q["text"]}]}
                          for q in t.get("queue", [])], "nextCursor": None}
     if method in ("thread/unsubscribe", "thread/queue/add", "thread/queue/delete",
-                  "turn/interrupt", "thread/settings/update", "thread/compact/start"):
+                  "turn/interrupt", "thread/name/set", "thread/archive", "thread/unarchive", "thread/settings/update", "thread/compact/start"):
         return {}
     raise KeyError(f"method not served by the demo: {method}")
 
@@ -171,6 +173,12 @@ def serve(conn):
             try:
                 params = msg.get("params") or {}
                 send(conn, {"id": msg["id"], "result": answer(msg["method"], params)})
+                # Who resumes a thread is told its context.
+                if msg["method"] == "thread/resume":
+                    send(conn, {"method": "thread/tokenUsage/updated", "params": {
+                        "threadId": params.get("threadId"), "turnId": "demo", "tokenUsage": {
+                            "last": {"totalTokens": 97_300}, "total": {"totalTokens": 410_000},
+                            "modelContextWindow": 258_400}}})
                 # A chat that opens a thread with a pending request gets it.
                 pending = data()["threads"].get(params.get("threadId", ""), {}).get("request")
                 if msg["method"] == "thread/resume" and pending:

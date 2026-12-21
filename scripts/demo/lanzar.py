@@ -55,7 +55,8 @@ home = os.environ.get("HOME", "")
 path, cwd, args = sys.argv[1], sys.argv[2], sys.argv[3:]
 if not root or not inside(path, root) or not inside(home, root):
     sys.exit("claude (demo): fuera de la carpeta de la demo")
-name = option(args, "-n", "demo")
+# As the CLI does until it writes its own title: the whole brief.
+name = option(args, "--", "demo")
 model = option(args, "--model", "opus")
 sid = str(uuid.uuid4())
 short = sid[:8]
