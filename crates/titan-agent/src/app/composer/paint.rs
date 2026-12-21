@@ -13,7 +13,14 @@ use gpui::{
 
 use crate::theme::{self, color, hsla};
 
-use super::{Composer, FONT_SIZE, LINE_HEIGHT};
+use super::Composer;
+
+/// Text size and line height of a field.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Metrics {
+    pub(super) font: Pixels,
+    pub(super) line: Pixels,
+}
 
 /// Side of the bullet of a list.
 const BULLET: f32 = 5.;
@@ -22,6 +29,8 @@ const BULLET: f32 = 5.;
 /// and, at its right, the rest of the item. In the order of the text.
 pub(super) struct LaidLine {
     line: WrappedLine,
+    /// The field's line height.
+    height: Pixels,
     /// Where it starts in the text.
     start: usize,
     top: Pixels,
@@ -33,7 +42,7 @@ pub(super) fn position(lines: &[LaidLine], offset: usize) -> Option<Point<Pixels
     let laid = lines.iter().rev().find(|l| l.start <= offset)?;
     let local = laid
         .line
-        .position_for_index(offset - laid.start, px(LINE_HEIGHT))?;
+        .position_for_index(offset - laid.start, laid.height)?;
     Some(point(laid.left + local.x, laid.top + local.y))
 }
 
@@ -47,13 +56,13 @@ pub(super) fn offset_at(lines: &[LaidLine], p: Point<Pixels>) -> usize {
         return 0;
     };
     // On the bullet: the prefix, in the same row.
-    let first_row = p.y < lines[at].top + px(LINE_HEIGHT);
+    let first_row = p.y < lines[at].top + lines[at].height;
     if at > 0 && p.x < lines[at].left && first_row {
         at -= 1;
     }
     let laid = &lines[at];
     let local = point((p.x - laid.left).max(px(0.)), (p.y - laid.top).max(px(0.)));
-    let index = match laid.line.closest_index_for_position(local, px(LINE_HEIGHT)) {
+    let index = match laid.line.closest_index_for_position(local, laid.height) {
         Ok(i) | Err(i) => i,
     };
     laid.start + index
@@ -107,20 +116,21 @@ fn lay(
     text: SharedString,
     runs: &[TextRun],
     width: Option<Pixels>,
-    start: usize,
-    at: Point<Pixels>,
+    (start, at): (usize, Point<Pixels>),
+    metrics: Metrics,
     window: &Window,
 ) -> usize {
     let shaped = window
         .text_system()
-        .shape_text(text, px(FONT_SIZE), runs, width, None)
+        .shape_text(text, metrics.font, runs, width, None)
         .unwrap_or_default();
     let mut rows = 0;
     for line in shaped {
-        let top = at.y + px(LINE_HEIGHT) * rows as f32;
+        let top = at.y + metrics.line * rows as f32;
         rows += line.wrap_boundaries().len() + 1;
         laid.push(LaidLine {
             line,
+            height: metrics.line,
             start,
             top,
             left: at.x,
@@ -136,6 +146,7 @@ fn lay_out(
     single: bool,
     font: &Font,
     width: Pixels,
+    metrics: Metrics,
     window: &Window,
 ) -> (Vec<LaidLine>, usize) {
     let text = &content.text;
@@ -148,8 +159,8 @@ fn lay_out(
             text.clone().into(),
             &runs,
             None,
-            0,
-            Point::default(),
+            (0, Point::default()),
+            metrics,
             window,
         );
         return (laid, rows);
@@ -162,24 +173,24 @@ fn lay_out(
             .map(|(len, look)| run(*len, font, *look))
             .collect();
         let runs = with_composition(&runs, start, content);
-        let mut at = point(px(0.), px(LINE_HEIGHT) * rows as f32);
+        let mut at = point(px(0.), metrics.line * rows as f32);
         let (prefix, rest) = cut(&runs, marked.hang);
         let mut from = 0;
         if marked.hang > 0 {
             let text = line[..marked.hang].to_string().into();
-            lay(&mut laid, text, &prefix, None, start, at, window);
+            lay(&mut laid, text, &prefix, None, (start, at), metrics, window);
             at.x = laid
                 .last()
-                .map_or(px(0.), |l| l.line.size(px(LINE_HEIGHT)).width);
+                .map_or(px(0.), |l| l.line.size(metrics.line).width);
             from = marked.hang;
         }
         rows += lay(
             &mut laid,
             line[from..].to_string().into(),
             if from > 0 { &rest } else { &runs },
-            Some((width - at.x).max(px(FONT_SIZE))),
-            start + from,
-            at,
+            Some((width - at.x).max(metrics.font)),
+            (start + from, at),
+            metrics,
             window,
         );
         start += line.len() + 1;
@@ -242,7 +253,7 @@ fn bullets(text: &str, laid: &[LaidLine], origin: Point<Pixels>) -> Vec<PaintQua
             if look.bullet
                 && let (Some(a), Some(b)) = (position(laid, at), position(laid, at + len))
             {
-                let center = point((a.x + b.x) / 2., a.y + px(LINE_HEIGHT / 2.));
+                let center = point((a.x + b.x) / 2., a.y + laid[0].height / 2.);
                 let corner = origin + center - point(px(BULLET / 2.), px(BULLET / 2.));
                 let dot = Bounds::new(corner, size(px(BULLET), px(BULLET)));
                 out.push(fill(dot, color(theme::INK)).corner_radii(px(BULLET / 2.)));
@@ -313,7 +324,8 @@ impl Element for ComposerElement {
         // A field that wraps is laid out like one of several lines.
         let single = input.single && !input.wrap;
         let font = window.text_style().font();
-        let line_height = px(LINE_HEIGHT);
+        let metrics = input.metrics();
+        let line_height = metrics.line;
         let (laid, rows) = if empty {
             let look = run(input.placeholder.len(), &font, Look::default());
             let look = TextRun {
@@ -327,13 +339,13 @@ impl Element for ComposerElement {
                 text,
                 &[look],
                 Some(bounds.size.width),
-                0,
-                Point::default(),
+                (0, Point::default()),
+                metrics,
                 window,
             );
             (laid, rows)
         } else {
-            lay_out(&content, single, &font, bounds.size.width, window)
+            lay_out(&content, single, &font, bounds.size.width, metrics, window)
         };
         let height = line_height * rows as f32;
 
@@ -450,7 +462,7 @@ impl Element for ComposerElement {
                 for laid in &input.lines {
                     let _ = laid.line.paint(
                         origin + point(indent + laid.left, laid.top),
-                        px(LINE_HEIGHT),
+                        laid.height,
                         gpui::TextAlign::Left,
                         Some(bounds),
                         window,

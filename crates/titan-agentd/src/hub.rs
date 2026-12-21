@@ -33,6 +33,7 @@ pub(crate) use archive::KEPT_CHECK;
 mod chat;
 mod hooks;
 mod images;
+mod inbox;
 mod launch;
 mod rename;
 pub(crate) mod requests;
@@ -115,6 +116,8 @@ struct State {
     chats: HashMap<String, chat::ChatEntry>,
     /// What Claude Code asks the user, oldest first (ADR-0020).
     hooks: Vec<hooks::Waiting>,
+    /// What the `requests` event lists (the narrow window's inbox).
+    inbox: inbox::Inbox,
     next_hook: u64,
     /// Sessions archived from here (ADR-0021).
     archive: archive::ArchiveStore,
@@ -192,6 +195,7 @@ impl Hub {
                 reported: [false; 2],
                 chats: HashMap::new(),
                 hooks: Vec::new(),
+                inbox: Default::default(),
                 next_hook: 0,
                 archive,
                 contexts: HashMap::new(),
@@ -318,6 +322,7 @@ impl Hub {
             let mut state = self.lock();
             state.clients.remove(&id);
             state.hooks.retain_mut(|w| w.forget(id));
+            inbox::broadcast(&mut state);
             for terminal in state.terminals.values_mut() {
                 terminal.viewers.remove(&id);
             }
@@ -400,6 +405,7 @@ impl Hub {
                 if let Some(c) = state.clients.get(&client) {
                     let _ = c.tx.send(line);
                 }
+                inbox::send_to_new(&mut state, client);
             }
             Request::Attach {
                 session,

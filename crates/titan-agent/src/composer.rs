@@ -74,8 +74,17 @@ pub enum EnterMode {
 }
 
 /// The editing key of a keystroke in a field whose Enter is `mode`.
-pub fn edit_key_in(_keystroke: &Keystroke, _mode: EnterMode) -> Option<EditKey> {
-    todo!()
+pub fn edit_key_in(keystroke: &Keystroke, mode: EnterMode) -> Option<EditKey> {
+    let m = &keystroke.modifiers;
+    if mode == EnterMode::Newline && keystroke.key == "enter" && !m.shift && !m.alt {
+        // Ctrl+Enter (or the platform key) sends; Enter alone breaks the line.
+        return Some(if m.control || m.platform {
+            EditKey::Enter
+        } else {
+            EditKey::ShiftEnter
+        });
+    }
+    edit_key(keystroke)
 }
 
 /// Visible lines for a text of `visual_lines` lines.

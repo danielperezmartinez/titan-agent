@@ -86,9 +86,7 @@ impl Hub {
                 session,
                 request,
                 answer,
-            } => self.ask(client, &session, |reply| {
-                Command::Answer(request, answer, reply)
-            }),
+            } => self.answer_anywhere(client, &session, request, answer),
             Request::ChatMenu { session } => self.ask(client, &session, Command::Menu),
             Request::ChatCommand {
                 session,
@@ -220,7 +218,9 @@ impl Hub {
         {
             return;
         }
-        if let Some(entry) = state.chats.remove(session)
+        let removed = state.chats.remove(session);
+        super::inbox::broadcast(&mut state);
+        if let Some(entry) = removed
             && let Some(reason) = reason
         {
             let event = Event::ChatState(titan_agent_core::chat::ChatState {
@@ -268,6 +268,7 @@ impl Hub {
         });
         if last && let Some(entry) = state.chats.remove(session) {
             let _ = entry.tx.send(Command::Close);
+            super::inbox::broadcast(&mut state);
         }
     }
 
@@ -301,9 +302,53 @@ impl Hub {
         call(&tx, command)
     }
 
+    /// `chat_answer`: by the chat of this client or, from the inbox, by
+    /// the chat another client has open, or straight to the waiting hook
+    /// when no chat is open.
+    fn answer_anywhere(
+        &self,
+        client: u64,
+        session: &str,
+        request: String,
+        answer: ChatAnswer,
+    ) -> Result<Value, Failure> {
+        let tx = {
+            let state = self.lock();
+            match state.chats.get(session) {
+                Some(entry) if entry.viewers.contains(&client) => None,
+                Some(entry) => Some(entry.tx.clone()),
+                None => {
+                    let waits = state
+                        .hooks
+                        .iter()
+                        .any(|w| w.session() == session && w.request().id == request);
+                    drop(state);
+                    if waits {
+                        self.answer_hook(session, &request, &answer)?;
+                        return Ok(json!({}));
+                    }
+                    None
+                }
+            }
+        };
+        match tx {
+            Some(tx) => call(&tx, |reply| Command::Answer(request, answer, reply)),
+            None => self.ask(client, session, |reply| {
+                Command::Answer(request, answer, reply)
+            }),
+        }
+    }
+
     /// Sends `event` to every client that has the chat of `session` open.
     pub(super) fn chat_broadcast(&self, session: &str, event: Event) {
-        let state = self.lock();
+        let mut state = self.lock();
+        if !state.chats.contains_key(session) {
+            return;
+        }
+        if let Event::ChatState(chat) = &event {
+            state.inbox.chat_state(session, &chat.requests);
+            super::inbox::broadcast(&mut state);
+        }
         let Some(entry) = state.chats.get(session) else {
             return;
         };
