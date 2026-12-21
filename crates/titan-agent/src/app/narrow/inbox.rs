@@ -78,6 +78,9 @@ impl MainView {
                         .py(px(4.))
                         .text_size(px(12.))
                         .text_color(color(theme::MUTE))
+                        .whitespace_nowrap()
+                        .overflow_hidden()
+                        .text_ellipsis()
                         .child(format!(
                             "{} · {} → {} · {}",
                             answered.name,

@@ -96,10 +96,11 @@ impl MainView {
                     .whitespace_nowrap()
                     .overflow_hidden()
                     .text_ellipsis()
+                    // The agent by its tag, so the project fits.
                     .child(format!(
                         "{} · {} · {}",
                         session.state.label(),
-                        session.agent,
+                        session.agent.tag(),
                         session.project
                     )),
             );

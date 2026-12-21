@@ -238,8 +238,7 @@ impl MainView {
             let needs = agent.state == SessionState::NeedsYou;
             let since = agent
                 .since_ms
-                .map(|t| ago(t, self.now_ms))
-                .unwrap_or_default();
+                .map_or_else(|| "—".to_string(), |t| ago(t, self.now_ms));
             div()
                 .id(SharedString::from(format!(
                     "team-agent-{}-{}-{}",

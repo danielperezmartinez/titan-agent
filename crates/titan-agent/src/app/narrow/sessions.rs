@@ -12,7 +12,7 @@ use titan_agent::conversation::crumb_name;
 use titan_agent::narrow::{Chip, Third, chip_counts, chip_keeps, row_lines};
 use titan_agent_core::monitor::run_of;
 use titan_agent_core::session::Session;
-use titan_agent_core::tree::{NavRow, project_tree};
+use titan_agent_core::tree::{NavRow, matches, project_tree};
 
 use crate::theme::{self, color, hairline};
 
@@ -148,13 +148,31 @@ impl MainView {
                             (true, true) => d.child(caret()).child(text),
                             (false, _) => d.child(text),
                         }),
-                ),
+                )
+                .when(!self.filter.is_empty(), |d| {
+                    d.child(
+                        touch("narrow-filter-clear", "[x]", theme::MUTE).on_click(cx.listener(
+                            |this, _: &ClickEvent, _, cx| {
+                                this.filter.clear();
+                                cx.stop_propagation();
+                                cx.notify();
+                            },
+                        )),
+                    )
+                }),
         )
     }
 
     /// `todas N`, `[>] N`, `[?] N`, `[+] N`.
     fn chips(&self, cx: &mut Context<Self>) -> Div {
-        let counts = chip_counts(&self.sessions);
+        // What the filter leaves, so the chips count what is listed.
+        let listed: Vec<Session> = self
+            .sessions
+            .iter()
+            .filter(|s| matches(s, &self.filter))
+            .cloned()
+            .collect();
+        let counts = chip_counts(&listed);
         let chip = |id: &'static str, which: Chip, marker: &'static str, tone: u32, n: usize| {
             let on = self.narrow.chip == which;
             div()
@@ -327,7 +345,7 @@ impl MainView {
                     div()
                         .text_size(px(12.))
                         .text_color(color(theme::WARNING))
-                        .child("carpeta borrada"),
+                        .child("[!] carpeta borrada"),
                 )
             })
             .when(!missing, |d| {
