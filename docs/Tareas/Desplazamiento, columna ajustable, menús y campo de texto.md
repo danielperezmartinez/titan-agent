@@ -1,11 +1,11 @@
 ---
 Nombre: Desplazamiento, columna ajustable, menús y campo de texto
-Estado: En curso
+Estado: Hecha
 Resumen: 'Segunda tanda de ajustes sobre la canary: barras de desplazamiento, columna de proyectos ajustable con una pieza reutilizable, menú contextual en sesiones y proyectos con renombrar, y las funciones básicas de edición en el campo de texto. Reúne en una rama los trabajos que irán en la misma PR.'
 Decisiones: '[[ADR-0019 Renombrar sesiones por la vía de cada CLI]] y [[Barras, divisor, menú contextual y markdown en el campo]], aceptadas tras la prueba del usuario, igual que [[ADR-0020 Permisos y preguntas de Claude Code que esperan en el chat]]. El usuario pide reunirlo todo sin subirlo todavía (2026-12-16).'
 Bloqueada: []
 Fecha de creación: 2026-12-16T18:16:25+01:00
-Última modificación: 2026-12-16T22:56:00+01:00
+Última modificación: 2026-12-21T09:15:34+01:00
 ---
 
 # Desplazamiento, columna ajustable, menús y campo de texto
@@ -60,6 +60,9 @@ Peticiones del usuario del 2026-12-16 sobre la canary. Va en la misma PR que
   código que la rama.
 - Falta: que el usuario pruebe esas tres en la canary, confirmar la versión (propuesta, 0.10.0) y ponerla, la PR y su CI.
 
+- El usuario prueba «otra», las imágenes y el archivado en la canary y confirma la 0.10.0 (2026-12-17 a 2026-12-21).
+- PR #34 integrada con squash en `main` el 2026-12-21 (commit `7353c51`), con `Cambios`, `Verificar`, `Fugas` y Windows en verde. Release v0.10.0 publicada por el workflow «Publicar versión» (ejecución 50756797520, en verde), con la etiqueta en ese commit; verificados la firma minisign del manifiesto con la clave del repo y los SHA-256 de los artefactos.
+
 ## Resultado
 
-Pendiente de integrar.
+Barras de desplazamiento, columna ajustable, menús contextuales con renombrar, edición en el campo y permisos y preguntas que esperan en el chat, publicados en la 0.10.0 junto con las demás ramas de esa versión.

@@ -1,11 +1,11 @@
 ---
 Nombre: Chat útil durante toda la sesión
-Estado: En curso
+Estado: Hecha
 Resumen: Que se pueda trabajar desde el chat toda la sesión, que la conversación se lea como en el terminal de Claude Code y que su texto se pueda seleccionar y copiar.
-Decisiones: '[[ADR-0018 Chat de Claude Code durante toda la sesión]] y [[Conversación con el aspecto de Claude Code]], propuestas hasta que el usuario las pruebe en la canary.'
+Decisiones: '[[ADR-0018 Chat de Claude Code durante toda la sesión]] y [[Conversación con el aspecto de Claude Code]], aceptadas tras la prueba del usuario en la canary.'
 Bloqueada: []
 Fecha de creación: 2026-12-16T17:00:00+01:00
-Última modificación: 2026-12-16T18:36:22+01:00
+Última modificación: 2026-12-21T09:15:34+01:00
 ---
 
 # Chat útil durante toda la sesión
@@ -33,6 +33,8 @@ orden manual de proyectos, que hace otra sesión en paralelo.
 - El usuario lo prueba en la canary y lo da por bueno (2026-12-16).
 - Falta: la PR y su CI.
 
+- PR #34 integrada con squash en `main` el 2026-12-21 (commit `7353c51`), con `Cambios`, `Verificar`, `Fugas` y Windows en verde. Release v0.10.0 publicada por el workflow «Publicar versión» (ejecución 50756797520, en verde), con la etiqueta en ese commit; verificados la firma minisign del manifiesto con la clave del repo y los SHA-256 de los artefactos.
+
 ## Resultado
 
-Pendiente.
+Chat utilizable durante toda la sesión, con el aspecto del terminal y texto seleccionable, publicado en la 0.10.0.

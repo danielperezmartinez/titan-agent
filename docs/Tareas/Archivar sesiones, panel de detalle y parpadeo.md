@@ -1,11 +1,11 @@
 ---
 Nombre: Archivar sesiones, panel de detalle y parpadeo
-Estado: En curso
+Estado: Hecha
 Resumen: 'Archivar y recuperar sesiones de Claude Code y Codex desde la app, panel de detalle también en el chat, ajustable y con el contexto usado, y parpadeo suave de las sesiones que trabajan. Va en la PR de la 0.10.0.'
-Decisiones: '[[ADR-0021 Archivar sesiones por la vía de cada CLI]] y [[Panel de detalle, parpadeo y sesiones archivadas]], propuestas hasta que el usuario las pruebe. Los límites de uso quedan fuera del panel por decisión del usuario.'
+Decisiones: '[[ADR-0021 Archivar sesiones por la vía de cada CLI]] y [[Panel de detalle, parpadeo y sesiones archivadas]], aceptadas tras la prueba del usuario (2026-12-21). Los límites de uso quedan fuera del panel por decisión del usuario.'
 Bloqueada: []
 Fecha de creación: 2026-12-16T19:23:00+01:00
-Última modificación: 2026-12-17T11:30:00+01:00
+Última modificación: 2026-12-21T09:15:34+01:00
 ---
 
 # Archivar sesiones, panel de detalle y parpadeo
@@ -53,6 +53,9 @@ corregir:
   sus worktrees siguieron en disco. Causa sin investigar; en las
   pruebas del 2026-12-17 sí se borró.
 
+- El usuario da por buenas todas las pruebas en la canary (2026-12-21).
+- PR #34 integrada con squash en `main` el 2026-12-21 (commit `7353c51`), con `Cambios`, `Verificar`, `Fugas` y Windows en verde. Release v0.10.0 publicada por el workflow «Publicar versión» (ejecución 50756797520, en verde), con la etiqueta en ese commit; verificados la firma minisign del manifiesto con la clave del repo y los SHA-256 de los artefactos.
+
 ## Resultado
 
-Integrada en la rama `feat/v0.10.0`; falta la PR.
+Archivar y recuperar sesiones, panel de detalle ajustable con el contexto usado y parpadeo suave, publicados en la 0.10.0. El fallo del worktree que sigue en disco al archivar pasa a [[Worktree que sigue en disco al archivar una sesión]].

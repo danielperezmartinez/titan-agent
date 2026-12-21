@@ -5,7 +5,7 @@ Resumen: 'Que el chat ofrezca las funciones propias de cada CLI (primero, Codex)
 Decisiones: 'El usuario decide el 2026-12-16: cada CLI se reconoce «como su terminal» ([[Conversación con el aspecto de cada CLI]], propuesta hasta que la pruebe); en la primera tanda, las preguntas y la actividad completa de Codex; revisión semanal que solo informa. La hace Codex, en una sola tarea y solo si hay versiones nuevas (2026-12-17).'
 Bloqueada: []
 Fecha de creación: 2026-12-16T18:47:55+01:00
-Última modificación: 2026-12-18T15:40:00+01:00
+Última modificación: 2026-12-21T09:15:34+01:00
 ---
 
 # Paridad del chat con cada CLI y su mantenimiento
@@ -148,9 +148,13 @@ El usuario decide el mismo día (2026-12-18, ver
   `ajustes` y `ajustes-hook`. Sin probar con Claude Code real: el hook global y una
   sesión nieta.
 
+- El usuario prueba con Claude Code real la respuesta de varias opciones, el hook para todas las sesiones y una sesión lanzada por otra (2026-12-21).
+- PR #34 integrada con squash en `main` el 2026-12-21 (commit `7353c51`), con `Cambios`, `Verificar`, `Fugas` y Windows en verde. Release v0.10.0 publicada por el workflow «Publicar versión» (ejecución 50756797520, en verde), con la etiqueta en ese commit; verificados la firma minisign del manifiesto con la clave del repo y los SHA-256 de los artefactos.
+- Falta el primer informe real de la revisión semanal.
+
 ## Resultado
 
-Primera tanda hecha, integrada en la rama `feat/v0.10.0`.
+Primera tanda publicada en la 0.10.0. Sigue abierta hasta el primer informe real de la revisión semanal.
 De paso se corrige un fallo anterior: con el equipo cargado, abrir un chat de Codex
 podía fallar con «Interrupted handshake», porque la negociación solo esperaba
 10 ms.

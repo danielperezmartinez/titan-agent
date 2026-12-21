@@ -1,11 +1,11 @@
 ---
 Nombre: Orden manual de proyectos y menos texto en la ventana
-Estado: En curso
+Estado: Hecha
 Resumen: 'Cuatro ajustes pedidos al usar la 0.9.0: los proyectos dejan de moverse por actividad y se reordenan arrastrando (con un componente reutilizable), se quita la leyenda, se quita el comando del borrador y los botones de esfuerzo y permisos muestran solo su valor.'
 Decisiones: 'ADR-0016 (sin comando en el borrador), ADR-0017 (orden manual en el daemon) y la decisión visual «Proyectos en orden manual y borrador sin comando».'
 Bloqueada: []
 Fecha de creación: 2026-12-16T16:24:47+01:00
-Última modificación: 2026-12-16T16:24:47+01:00
+Última modificación: 2026-12-21T09:15:34+01:00
 ---
 
 # Orden manual de proyectos y menos texto en la ventana
@@ -36,6 +36,8 @@ en los bordes no se ha probado en la ventana.
 
 Pendiente: acordar la versión, PR y CI.
 
+Probado por el usuario en la canary. PR #34 integrada con squash en `main` el 2026-12-21 (commit `7353c51`), con `Cambios`, `Verificar`, `Fugas` y Windows en verde. Release v0.10.0 publicada por el workflow «Publicar versión» (ejecución 50756797520, en verde), con la etiqueta en ese commit; verificados la firma minisign del manifiesto con la clave del repo y los SHA-256 de los artefactos.
+
 ## Resultado
 
-Pendiente de integrar.
+Proyectos en orden manual por arrastre, sin leyenda y borrador sin comando, publicados en la 0.10.0.

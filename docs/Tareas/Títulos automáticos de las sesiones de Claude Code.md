@@ -1,11 +1,11 @@
 ---
 Nombre: Títulos automáticos de las sesiones de Claude Code
-Estado: En curso
+Estado: Hecha
 Resumen: 'Las sesiones lanzadas desde la app llevan el título que escribe Claude Code, en lugar de «<carpeta>: <inicio del encargo>», y la ventana no repite el proyecto en cada nombre.'
 Decisiones: 'No se pasa `-n` a `claude --bg`. Hasta que llega el título se ve el inicio del encargo (60 caracteres). El prefijo «<proyecto>: » se oculta al pintar, también en las sesiones antiguas y en las nombradas a mano.'
 Bloqueada: []
 Fecha de creación: 2026-12-16T17:05:00+01:00
-Última modificación: 2026-12-16T18:36:22+01:00
+Última modificación: 2026-12-21T09:15:34+01:00
 ---
 
 # Títulos automáticos de las sesiones de Claude Code
@@ -36,6 +36,8 @@ nombre puesto Claude Code no escribe su propio título.
 - El usuario lo prueba en la canary y lo da por bueno (2026-12-16).
 - Falta: la PR y su CI.
 
+- PR #34 integrada con squash en `main` el 2026-12-21 (commit `7353c51`), con `Cambios`, `Verificar`, `Fugas` y Windows en verde. Release v0.10.0 publicada por el workflow «Publicar versión» (ejecución 50756797520, en verde), con la etiqueta en ese commit; verificados la firma minisign del manifiesto con la clave del repo y los SHA-256 de los artefactos.
+
 ## Resultado
 
-Pendiente.
+Las sesiones lanzadas desde la app llevan el título de Claude Code; publicado en la 0.10.0.

@@ -1,11 +1,11 @@
 ---
 Nombre: Pegar imágenes en el chat
-Estado: En curso
+Estado: Hecha
 Resumen: 'Pegar o soltar imágenes en el campo de texto, en el chat y en «Nueva sesión», con Claude Code y con Codex, y verlas en la conversación.'
-Decisiones: '[[ADR-0022 Imágenes adjuntas por la vía de cada CLI]] y [[Imágenes en el campo y en el mensaje]], propuestas hasta que el usuario las pruebe.'
+Decisiones: '[[ADR-0022 Imágenes adjuntas por la vía de cada CLI]] y [[Imágenes en el campo y en el mensaje]], aceptadas tras la prueba del usuario (2026-12-21).'
 Bloqueada: []
 Fecha de creación: 2026-12-16T21:25:00+01:00
-Última modificación: 2026-12-16T22:50:00+01:00
+Última modificación: 2026-12-21T09:15:34+01:00
 ---
 
 # Pegar imágenes en el chat
@@ -49,6 +49,9 @@ Propuestas, sin acordar:
 5. Recorrer con ↑ y ↓ todos los mensajes enviados, no solo el último.
 6. Conservar los borradores al cerrar la ventana.
 
+- El usuario prueba pegar con Ctrl+V una imagen copiada en este equipo y soltarla con el ratón, con Claude Code y con Codex (2026-12-21). Por escritorio remoto (KRDP o titan-ssh) no llega porque esos portapapeles solo pasan texto.
+- PR #34 integrada con squash en `main` el 2026-12-21 (commit `7353c51`), con `Cambios`, `Verificar`, `Fugas` y Windows en verde. Release v0.10.0 publicada por el workflow «Publicar versión» (ejecución 50756797520, en verde), con la etiqueta en ese commit; verificados la firma minisign del manifiesto con la clave del repo y los SHA-256 de los artefactos.
+
 ## Resultado
 
-Integrada en la rama `feat/v0.10.0`; falta la PR.
+Imágenes pegadas o soltadas en el campo, enviadas a Claude Code y Codex y mostradas en la conversación, publicadas en la 0.10.0.

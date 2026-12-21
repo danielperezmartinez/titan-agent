@@ -1,11 +1,11 @@
 ---
 Nombre: DANI, REVÍSALO - Prompt de la revisión semanal de las CLI
-Estado: Pendiente
+Estado: Hecha
 Resumen: 'PARA DANI, el 2026-12-17: probar la canary #9 (0.10.0) y leer y corregir el prompt de la tarea programada que revisa cada semana las novedades de Claude Code y Codex, y decidir dónde se programa.'
 Decisiones: 'El usuario da por bueno el prompt y pide que la revisión la haga Codex, una vez por semana y solo si hay versión nueva, y que de paso actualice Codex (2026-12-17).'
 Bloqueada: []
 Fecha de creación: 2026-12-16T22:50:00+01:00
-Última modificación: 2026-12-17T14:35:00+01:00
+Última modificación: 2026-12-21T09:15:34+01:00
 ---
 
 # DANI, REVÍSALO - Prompt de la revisión semanal de las CLI
@@ -35,7 +35,7 @@ mal, `scripts/canary.sh anterior` vuelve a la #8.
 - [x] **Preguntas de Codex:** pídele que te haga una pregunta y respóndela en el chat.
   Si está trabajando, la respuesta espera a que acabe el turno.
 - [x] **Actividad de Codex:** las líneas `▸` se despliegan y se pliegan.
-- [ ] **Pegar una imagen** con Ctrl+V, en el chat y en «Nueva sesión», con Claude Code
+- [x] **Pegar una imagen** con Ctrl+V, en el chat y en «Nueva sesión», con Claude Code
   y con Codex.
   ANOTACIÓN DE DANI: Arrastrando la imagen funciona en codex y en claude, pero con control+V o con control+shift+V no funciona, no sé si es cosa de estar conectado por escritorio remoto (titan-ssh y el de windows) o que realmente no funciona. Yo creo que el problema está en algo del portapapeles más que en nuestra app pero habrá que comprobarlo de alguna forma.
   - Revisado el 2026-12-17: KRDP (escritorio remoto de Windows) y el portapapeles de
@@ -44,7 +44,7 @@ mal, `scripts/canary.sh anterior` vuelve a la #8.
 - [x] **Soltar una imagen** con el ratón en los mismos sitios. Nadie lo ha probado.
 - [x] **«Otra»:** en una pregunta real de Claude Code, escribe tu respuesta y pulsa
   Enter.
-- [ ] **Versión:** si todo va bien, confirma que será la 0.10.0 para preparar la PR.
+- [x] **Versión:** si todo va bien, confirma que será la 0.10.0 para preparar la PR.
 
 Fallos que encuentres:
 
@@ -128,8 +128,8 @@ revisadas y el esquema de Codex para la próxima vez.
 
 ## Verificación
 
-Pendiente.
+El usuario da por hechas todas las pruebas (2026-12-21), también Ctrl+V con una imagen copiada en este equipo, la selección múltiple de Claude Code y el hook para todas las sesiones. La 0.10.0 la confirmó el 2026-12-17.
 
 ## Resultado
 
-Pendiente.
+Prompt revisado y revisión semanal programada (ver [[Paridad del chat con cada CLI y su mantenimiento]]). PR #34 integrada con squash en `main` el 2026-12-21 (commit `7353c51`), con `Cambios`, `Verificar`, `Fugas` y Windows en verde. Release v0.10.0 publicada por el workflow «Publicar versión» (ejecución 50756797520, en verde), con la etiqueta en ese commit; verificados la firma minisign del manifiesto con la clave del repo y los SHA-256 de los artefactos.

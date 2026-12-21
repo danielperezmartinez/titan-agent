@@ -3,9 +3,9 @@ Nombre: Fase 4 - Interfaz adaptable para usarla desde el móvil
 Estado: Planificando
 Resumen: 'Adaptar la ventana de titan-agent a pantallas estrechas y al dedo, para usarla desde el móvil con las aplicaciones remotas de titan-ssh. Sustituye al plugin que iba a repetir la interfaz en Android. Se hace después de la 0.10.0.'
 Decisiones: '[[ADR-0023 Rust con GPUI y móvil por las apps remotas de titan-ssh]], aceptada por el usuario el 2026-12-17. Las notificaciones van aparte, en [[Plugin de titan-ssh para las notificaciones]].'
-Bloqueada: ["[[Desplazamiento, columna ajustable, menús y campo de texto]]"]
+Bloqueada: []
 Fecha de creación: 2026-11-14T15:28:51+01:00
-Última modificación: 2026-12-17T09:20:00+01:00
+Última modificación: 2026-12-21T09:15:34+01:00
 ---
 
 # Fase 4 - Interfaz adaptable para usarla desde el móvil
@@ -19,8 +19,7 @@ En el emulador de titan-ssh, esa ventana mide unos 450 px de ancho.
 Hasta el 2026-12-17 esta tarea era un plugin de titan-ssh con el árbol, el
 terminal y el monitor.
 
-Está bloqueada por la tarea que reúne la PR de la 0.10.0, porque toca las mismas
-vistas.
+Se desbloquea el 2026-12-21, al publicarse la 0.10.0, que tocaba las mismas vistas.
 
 ## Antes de diseñar
 
