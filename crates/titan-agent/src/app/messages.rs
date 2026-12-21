@@ -247,6 +247,7 @@ impl MainView {
             ServerMessage::Event(
                 event @ (Event::ChatItem { .. } | Event::ChatState(_) | Event::ChatRequest { .. }),
             ) => self.chat_event(&event),
+            ServerMessage::Event(Event::Requests { requests }) => self.requests = requests,
             ServerMessage::Event(Event::Update(status)) => {
                 if !matches!(status.state, UpdateState::Ready | UpdateState::Waiting) {
                     self.update.confirm = false;

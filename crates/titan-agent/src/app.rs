@@ -29,7 +29,9 @@ use titan_agent_core::archive::ArchivedSession;
 use titan_agent_core::chat::claude::hooks::GlobalHook;
 use titan_agent_core::launch::LaunchDefaults;
 use titan_agent_core::monitor::TaskId;
-use titan_agent_core::protocol::{ProjectInfo, SourceStatus, TeamTask, TerminalRef};
+use titan_agent_core::protocol::{
+    PendingRequest, ProjectInfo, SourceStatus, TeamTask, TerminalRef,
+};
 use titan_agent_core::quota::Quota;
 use titan_agent_core::session::{AgentCli, Session};
 
@@ -166,6 +168,8 @@ pub struct MainView {
     /// Real session of each launch, from the last snapshot (it can arrive
     /// before the launch's own answer).
     resolved: HashMap<String, String>,
+    /// Every request that waits for the user (daemon's `requests`).
+    requests: Vec<PendingRequest>,
     /// Open team tasks and CLI quotas, from the last snapshot.
     teams: Vec<TeamTask>,
     quotas: Vec<Quota>,
@@ -399,6 +403,7 @@ impl MainView {
             task_menu,
             blur_composer: false,
             resolved: HashMap::new(),
+            requests: Vec::new(),
             teams: Vec::new(),
             quotas: Vec::new(),
             daemon_terminals: Vec::new(),

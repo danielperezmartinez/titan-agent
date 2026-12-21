@@ -476,6 +476,19 @@ pub enum Event {
         session: String,
         request: crate::chat::ChatRequest,
     },
+    /// Every request that waits for the user, of every session (the inbox
+    /// of the narrow window): sent after `subscribe` and whenever it
+    /// changes, oldest first.
+    Requests { requests: Vec<PendingRequest> },
+}
+
+/// A request that waits for the user, in the `requests` event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingRequest {
+    pub session: String,
+    pub request: crate::chat::ChatRequest,
+    /// When the daemon first saw it (Unix ms).
+    pub since_ms: i64,
 }
 
 /// The events of one open team task, as written by `titan-team`.

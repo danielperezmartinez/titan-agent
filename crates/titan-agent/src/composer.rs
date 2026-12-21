@@ -65,6 +65,19 @@ pub fn edit_key(keystroke: &Keystroke) -> Option<EditKey> {
     }
 }
 
+/// What Enter does in a field: send (the wide window) or break the line
+/// (the narrow editor, where Ctrl+Enter sends).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EnterMode {
+    Send,
+    Newline,
+}
+
+/// The editing key of a keystroke in a field whose Enter is `mode`.
+pub fn edit_key_in(_keystroke: &Keystroke, _mode: EnterMode) -> Option<EditKey> {
+    todo!()
+}
+
 /// Visible lines for a text of `visual_lines` lines.
 pub fn rows_shown(visual_lines: usize) -> usize {
     visual_lines.clamp(MIN_ROWS, MAX_ROWS)

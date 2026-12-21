@@ -10,6 +10,7 @@ pub mod conversation;
 pub mod demo;
 pub mod keys;
 pub mod markdown;
+pub mod narrow;
 pub mod panes;
 pub mod pictures;
 pub mod pulse;
