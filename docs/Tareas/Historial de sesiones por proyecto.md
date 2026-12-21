@@ -1,11 +1,11 @@
 ---
 Nombre: Historial de sesiones por proyecto
 Estado: En curso
-Resumen: 'El resumen de cada proyecto muestra todas sus sesiones, no solo las vivas: primero las activas y, tras el separador ANTERIORES, las detenidas, terminadas y archivadas, con un buscador. Las de Claude Code salen de `claude agents --json --all` y los hilos de Codex, de `thread/list`. Va en la 0.10.0.'
-Decisiones: '[[ADR-0025 Historial de sesiones con la lista completa de cada CLI]] y [[Historial en el resumen del proyecto]]. El usuario aprobó la propuesta de /design el 2026-12-19: entra en la 0.10.0, con los hilos de Codex, en el árbol solo la línea «[…] N anteriores» y sin las sesiones interactivas de terminal. Tras probarlo en la canary, el usuario pidió quitar esa línea del árbol y mostrar las anteriores de 25 en 25 por el lag con muchas sesiones.'
+Resumen: 'El resumen de cada proyecto muestra todas sus sesiones, no solo las vivas: primero las activas y, tras el separador ANTERIORES, las detenidas, terminadas y archivadas, con un buscador. Las de Claude Code salen de `claude agents --json --all` y los hilos de Codex, de `thread/list`. La 0.10.0 salió sin él: va en la siguiente versión.'
+Decisiones: '[[ADR-0025 Historial de sesiones con la lista completa de cada CLI]] y [[Historial en el resumen del proyecto]]. El usuario aprobó la propuesta de /design el 2026-12-19: entra en la 0.10.0, con los hilos de Codex, en el árbol solo la línea «[…] N anteriores» y sin las sesiones interactivas de terminal. Tras probarlo en la canary, el usuario pidió quitar esa línea del árbol y mostrar las anteriores de 25 en 25 por el lag con muchas sesiones. La 0.10.0 se publicó el 2026-12-21 antes de integrarlo, así que la rama pasó a salir de main y va en la siguiente versión.'
 Bloqueada: []
 Fecha de creación: 2026-12-19T08:30:00+01:00
-Última modificación: 2026-12-19T13:00:00+01:00
+Última modificación: 2026-12-21T10:00:00+01:00
 ---
 
 # Historial de sesiones por proyecto
@@ -40,11 +40,12 @@ presentó con /design y el usuario la aprobó el mismo día.
 - Con cientos de anteriores, el resumen se abre y se desplaza sin lag: se
   dibujan 25 y «mostrar más» añade otras 25. El árbol solo muestra las activas.
 - fmt, clippy y tests en verde, con capturas del kit de demo. El usuario lo prueba
-  en la canary, y la PR de la 0.10.0 queda integrada.
+  en la canary, y su PR queda integrada en main.
 
 ## Verificación
 
-- 2026-12-19, en la rama `feat/historial-sesiones` (sobre `feat/v0.10.0`):
+- 2026-12-19, en la rama `feat/historial-sesiones` (entonces sobre `feat/v0.10.0`;
+  desde el 2026-12-21, sobre main):
   `cargo fmt`, `cargo clippy --workspace --all-targets` sin avisos y
   `cargo test --workspace` en verde. Tests nuevos: el reparto de
   `claude agents --all` en activas y anteriores, el historial que mezcla Claude
@@ -68,8 +69,7 @@ presentó con /design y el usuario la aprobó el mismo día.
   anterior y el árbol recorría el historial de todos los proyectos). Escena
   `historial-mas` del kit, con 47 anteriores inventadas: 25 y el botón, y tras
   pulsarlo las 47 sin botón. fmt, clippy y tests en verde.
-- Pendiente: que el usuario lo pruebe en la canary y la integración en la PR de
-  la 0.10.0.
+- Pendiente: que el usuario lo pruebe en la canary y su PR a main.
 
 ## Resultado
 
