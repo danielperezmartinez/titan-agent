@@ -12,7 +12,7 @@ use std::sync::mpsc::{self, Sender};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use titan_agent_core::chat::ChatAnswer;
+use titan_agent_core::chat::{ChatAnswer, ChatRequest};
 use titan_agent_core::protocol::{ChatFilesResult, ChatMenuResult, Event, Request, ServerMessage};
 use titan_agent_core::session::AgentCli;
 
@@ -202,9 +202,28 @@ impl Hub {
         let hub = Arc::clone(self);
         let key = session.to_string();
         std::thread::spawn(move || start(hub, key, generation, rx, ready_tx));
-        ready_rx
+        let snapshot = ready_rx
             .recv_timeout(ANSWER_LIMIT)
-            .unwrap_or_else(|_| Err(("chat", "la sesión no respondió".into())))
+            .unwrap_or_else(|_| Err(("chat", "la sesión no respondió".into())))?;
+        self.snapshot_requests(session, &snapshot);
+        Ok(snapshot)
+    }
+
+    /// The requests of the first state of a chat (a Codex history may
+    /// rebuild a question that still waits) go to the inbox, as those of
+    /// every later state do.
+    fn snapshot_requests(&self, session: &str, snapshot: &Value) {
+        let Some(requests) = snapshot
+            .pointer("/state/requests")
+            .and_then(|r| serde_json::from_value::<Vec<ChatRequest>>(r.clone()).ok())
+        else {
+            return;
+        };
+        let mut state = self.lock();
+        if state.chats.contains_key(session) {
+            state.inbox.chat_state(session, &requests);
+            super::inbox::broadcast(&mut state);
+        }
     }
 
     /// A worker ended: its chat goes away (if it is still its own) and
@@ -378,4 +397,52 @@ pub(super) fn menu_result(entries: Vec<titan_agent_core::chat::MenuEntry>) -> Va
 
 pub(super) fn files_result(files: Vec<String>) -> Value {
     serde_json::to_value(ChatFilesResult { files }).unwrap_or(Value::Null)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hub::Config;
+    use titan_agent_core::chat::RequestKind;
+
+    fn hub() -> Arc<Hub> {
+        Hub::new(Config {
+            claude: "claude".into(),
+            codex: "codex".into(),
+            poll: Duration::from_secs(1),
+            home: None,
+            config_dir: None,
+            hook_command: None,
+        })
+    }
+
+    #[test]
+    fn the_requests_of_a_chat_s_first_state_reach_the_inbox() {
+        let hub = hub();
+        let request = ChatRequest {
+            id: "q1".into(),
+            turn: "t1".into(),
+            kind: RequestKind::Command {
+                command: "ls".into(),
+                cwd: None,
+                reason: None,
+            },
+        };
+        let snapshot = json!({"session": "cx:t", "items": [], "state": {"requests": [request]}});
+        // A chat that is not open (any more) adds nothing.
+        hub.snapshot_requests("cx:t", &snapshot);
+        assert!(!hub.lock().inbox_line().contains("\"q1\""));
+        hub.lock().chats.insert(
+            "cx:t".into(),
+            ChatEntry {
+                viewers: HashSet::new(),
+                tx: mpsc::channel().0,
+                generation: 0,
+            },
+        );
+        hub.snapshot_requests("cx:t", &snapshot);
+        let line = hub.lock().inbox_line();
+        assert!(line.contains("\"requests\""), "{line}");
+        assert!(line.contains("\"q1\"") && line.contains("cx:t"), "{line}");
+    }
 }

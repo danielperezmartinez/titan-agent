@@ -28,6 +28,9 @@ pub(super) enum Pending {
     ChatFiles(String),
     /// Other `chat_*` requests: only an error is shown.
     Chat,
+    /// `chat_answer` from the inbox of the narrow window: it goes to
+    /// «respondidas» when the daemon takes it.
+    InboxAnswer(String, titan_agent::narrow::Answered),
     /// `chat_send` to this session, with its text and images: they go back
     /// if it fails.
     ChatSend(String, String, Vec<Attached>),
@@ -92,6 +95,9 @@ impl MainView {
                 Some(Pending::ChatMenu(key)) => self.chat_menu_answer(&key, Ok(result)),
                 Some(Pending::ChatFiles(key)) => self.chat_files_answer(&key, Ok(result)),
                 Some(Pending::Chat) => {}
+                Some(Pending::InboxAnswer(request, answered)) => {
+                    self.inbox_answered(&request, answered, None);
+                }
                 Some(Pending::ChatSend(key, text, images)) => {
                     self.chat_sent(&key, &text, images, None, cx);
                 }
@@ -134,6 +140,9 @@ impl MainView {
                     Some(Pending::ChatMenu(key)) => self.chat_menu_answer(&key, Err(error)),
                     Some(Pending::ChatFiles(key)) => self.chat_files_answer(&key, Err(error)),
                     Some(Pending::Chat) => self.chat_failed(error),
+                    Some(Pending::InboxAnswer(request, answered)) => {
+                        self.inbox_answered(&request, answered, Some(error.message));
+                    }
                     Some(Pending::ChatSend(key, text, images)) => {
                         self.chat_sent(&key, &text, images, Some(error), cx);
                     }

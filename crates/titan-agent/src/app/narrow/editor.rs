@@ -10,7 +10,7 @@
 use gpui::{ClickEvent, Context, Div, Focusable, PathPromptOptions, Window, div, prelude::*, px};
 use titan_agent::composer_menu;
 use titan_agent::conversation::crumb_name;
-use titan_agent::narrow::{EDITOR_ENTER, NARROW_CHAT_LINE, NARROW_CHAT_TEXT};
+use titan_agent::narrow::{EDITOR_ENTER, NARROW_CHAT_LINE, NARROW_CHAT_TEXT, tool_insert};
 use titan_agent_core::chat::ChatAnswer;
 
 use crate::theme::{self, color, hairline};
@@ -41,7 +41,7 @@ impl MainView {
     }
 
     /// The editor for an answer of the inbox to `session`.
-    pub(super) fn open_answer_editor(
+    pub(in crate::app) fn open_answer_editor(
         &mut self,
         session: &str,
         purpose: EditorFor,
@@ -49,8 +49,17 @@ impl MainView {
         cx: &mut Context<Self>,
     ) {
         self.narrow.nav.open_editor(session);
+        let kept = self
+            .narrow
+            .answer_drafts
+            .get(&(session.to_string(), purpose.clone()))
+            .cloned()
+            .unwrap_or_default();
         self.narrow.editor_for = purpose;
-        self.narrow.answer.update(cx, |field, cx| field.clear(cx));
+        self.narrow.answer.update(cx, |field, cx| {
+            field.set_text(&kept);
+            cx.notify();
+        });
         let handle = self.narrow.answer.read(cx).focus_handle(cx);
         handle.focus(window, cx);
         cx.notify();
@@ -228,16 +237,14 @@ impl MainView {
         cx: &mut Context<Self>,
     ) {
         self.chat_composer.update(cx, |c, cx| {
-            let range = if line_start {
-                let at = c.content.line_start(c.content.cursor());
-                if c.content.text[at..].starts_with(text) {
-                    return;
-                }
-                at..at
-            } else {
-                c.content.selection.clone()
-            };
-            c.insert(range, text, cx);
+            if let Some(range) = tool_insert(
+                &c.content.text,
+                c.content.selection.clone(),
+                text,
+                line_start,
+            ) {
+                c.insert(range, text, cx);
+            }
         });
         let handle = self.chat_composer.read(cx).focus_handle(cx);
         handle.focus(window, cx);

@@ -32,3 +32,17 @@ fn the_narrow_parse_is_the_wide_one_without_tables() {
     let text = "# Título\n- uno\n```\ncódigo\n```\n> cita";
     assert_eq!(parse_narrow(text), parse(text));
 }
+
+#[test]
+fn the_editor_buttons_write_over_the_selection_or_at_the_line_start() {
+    use titan_agent::narrow::tool_insert;
+    let text = "uno\ndos tres";
+    // `/` and `@` replace the selection, wherever it is.
+    assert_eq!(tool_insert(text, 4..7, "/", false), Some(4..7));
+    assert_eq!(tool_insert(text, 2..2, "@", false), Some(2..2));
+    // `- lista` goes to the start of the cursor's line, once.
+    assert_eq!(tool_insert(text, 8..8, "- ", true), Some(4..4));
+    assert_eq!(tool_insert(text, 1..1, "- ", true), Some(0..0));
+    assert_eq!(tool_insert("uno\n- dos", 9..9, "- ", true), None);
+    assert_eq!(tool_insert("", 0..0, "- ", true), Some(0..0));
+}

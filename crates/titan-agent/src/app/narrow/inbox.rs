@@ -17,7 +17,7 @@ use titan_agent_core::time::ago;
 
 use crate::theme::{self, color, hairline};
 
-use super::super::MainView;
+use super::super::{MainView, Pending};
 use super::{EditorFor, title, top_bar, wide_button};
 
 /// Lines of a plan shown while it is folded.
@@ -45,8 +45,21 @@ impl MainView {
                     .child("nada te espera"),
             );
         }
+        if let Some(error) = &self.narrow.inbox_error {
+            list = list.child(
+                div()
+                    .px(px(16.))
+                    .py(px(8.))
+                    .text_size(px(13.))
+                    .text_color(color(theme::DANGER))
+                    .child(format!("[x] {error}")),
+            );
+        }
         for pending in &requests {
-            list = list.child(self.request_card(pending, cx));
+            let at = (pending.session.clone(), pending.request.id.clone());
+            if !self.narrow.sending.contains(&at) {
+                list = list.child(self.request_card(pending, cx));
+            }
         }
         if !self.narrow.answered.is_empty() {
             list = list.child(
@@ -607,8 +620,9 @@ impl MainView {
         }
     }
 
-    /// Sends an answer from the inbox; the request leaves the list at once
-    /// (the daemon's next list says the same) and goes to «respondidas».
+    /// Sends an answer from the inbox. The request hides while it goes; it
+    /// goes to «respondidas» when the daemon takes it (its next list no
+    /// longer has it), and comes back with the error if it refuses it.
     pub(super) fn inbox_answer(&mut self, session: &str, request: &str, answer: ChatAnswer) {
         let summary = self
             .requests
@@ -622,26 +636,49 @@ impl MainView {
             .find(|s| s.key == session)
             .map(|s| crumb_name(&s.name, &s.project).to_string())
             .unwrap_or_else(|| session.to_string());
-        remember_answer(
-            &mut self.narrow.answered,
-            Answered {
-                session: session.to_string(),
-                name,
-                summary,
-                answer: answer_word(&answer),
-                at_ms: self.now_ms,
-            },
-        );
-        self.requests
-            .retain(|p| !(p.session == session && p.request.id == request));
+        let answered = Answered {
+            session: session.to_string(),
+            name,
+            summary,
+            answer: answer_word(&answer),
+            at_ms: self.now_ms,
+        };
+        self.narrow.inbox_error = None;
         self.narrow
-            .choices
-            .retain(|at, _| !(at.0 == session && at.1 == request));
-        self.chat_simple(Request::ChatAnswer {
+            .sending
+            .insert((session.to_string(), request.to_string()));
+        let id = self.client.request(Request::ChatAnswer {
             session: session.to_string(),
             request: request.to_string(),
             answer,
         });
+        self.pending
+            .insert(id, Pending::InboxAnswer(request.to_string(), answered));
+    }
+
+    /// The daemon's answer to [`Self::inbox_answer`].
+    pub(in crate::app) fn inbox_answered(
+        &mut self,
+        request: &str,
+        answered: Answered,
+        error: Option<String>,
+    ) {
+        let session = answered.session.clone();
+        self.narrow
+            .sending
+            .remove(&(session.clone(), request.to_string()));
+        match error {
+            None => {
+                self.narrow
+                    .choices
+                    .retain(|c, _| !(c.0 == session && c.1 == request));
+                self.narrow.answer_drafts.retain(|(s, purpose), _| {
+                    !(*s == session && purpose.request() == Some(request))
+                });
+                remember_answer(&mut self.narrow.answered, answered);
+            }
+            Some(message) => self.narrow.inbox_error = Some(message),
+        }
     }
 }
 

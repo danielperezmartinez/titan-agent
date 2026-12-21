@@ -311,10 +311,7 @@ impl MainView {
                         cx.notify();
                     }
                     ComposerEvent::Submit => this.launch(cx),
-                    ComposerEvent::Blurred => {
-                        this.blur_composer = true;
-                        cx.notify();
-                    }
+                    ComposerEvent::Blurred => this.field_blurred(cx),
                     ComposerEvent::MenuKey(_) => {}
                 },
             );

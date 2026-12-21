@@ -438,3 +438,21 @@ pub fn now_line(board: &Board, now_ms: i64) -> Option<NowLine> {
         live: now_ms - last.at_ms <= MESSAGE_LIVE_MS,
     })
 }
+
+/// Where a button of the narrow editor writes `insert` in `text` with
+/// this selection (byte offsets): over the selection, or with
+/// `line_start` at the start of the cursor's line (`- lista`). `None` when
+/// that line already starts with it.
+pub fn tool_insert(
+    text: &str,
+    selection: std::ops::Range<usize>,
+    insert: &str,
+    line_start: bool,
+) -> Option<std::ops::Range<usize>> {
+    if !line_start {
+        return Some(selection);
+    }
+    let cursor = selection.end.min(text.len());
+    let at = text[..cursor].rfind('\n').map_or(0, |i| i + 1);
+    (!text[at..].starts_with(insert)).then_some(at..at)
+}

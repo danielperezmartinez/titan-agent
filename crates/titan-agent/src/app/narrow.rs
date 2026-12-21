@@ -41,7 +41,7 @@ const TAB_BAR: f32 = 64.;
 /// What the editor writes: a message to the session, or the user's own
 /// answer to a question («otra…») or the reason to reject a plan, from the
 /// inbox.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]
 pub(super) enum EditorFor {
     #[default]
     Message,
@@ -52,6 +52,16 @@ pub(super) enum EditorFor {
     Reject {
         request: String,
     },
+}
+
+impl EditorFor {
+    /// The request it answers, if it answers one.
+    pub(super) fn request(&self) -> Option<&str> {
+        match self {
+            EditorFor::Message => None,
+            EditorFor::Other { request, .. } | EditorFor::Reject { request } => Some(request),
+        }
+    }
 }
 
 /// A question of a request of a session: (session, request, question).
@@ -73,6 +83,13 @@ pub(super) struct NarrowUi {
     /// `session/request`.
     pub unfolded: HashSet<String>,
     pub editor_for: EditorFor,
+    /// What was written for each answer of the inbox and not sent yet, by
+    /// (session, what it writes): cancelling the editor keeps it.
+    pub answer_drafts: HashMap<(String, EditorFor), String>,
+    /// Answers of the inbox on their way, as (session, request).
+    pub sending: HashSet<(String, String)>,
+    /// Why the daemon refused the last answer of the inbox.
+    pub inbox_error: Option<String>,
     /// The field of the editor when it writes an answer.
     pub answer: Entity<Composer>,
     /// The selection seen in the last painting: a session selected from
@@ -85,6 +102,9 @@ pub(super) struct NarrowUi {
     /// `teams`) or layer of the selected session (`detail`, `editor`)
     /// opened once the window is narrow.
     demo: Option<String>,
+    /// An Escape that a field took: it goes one step back on the next
+    /// frame (see `field_blurred`).
+    pub escape_pending: bool,
     _answer_events: Subscription,
 }
 
@@ -114,12 +134,16 @@ impl NarrowUi {
             choices: HashMap::new(),
             unfolded: HashSet::new(),
             editor_for: EditorFor::Message,
+            answer_drafts: HashMap::new(),
+            sending: HashSet::new(),
+            inbox_error: None,
             answer,
             seen: None,
             sessions_scroll: ScrollHandle::new(),
             inbox_scroll: ScrollHandle::new(),
             teams_scroll: ScrollHandle::new(),
             demo: std::env::var("TITAN_AGENT_DEMO_NARROW").ok(),
+            escape_pending: false,
             _answer_events: events,
         }
     }
@@ -162,8 +186,11 @@ impl MainView {
                     self.context_menu = None;
                 }
                 Layout::Wide => {
+                    // Where to go is decided before the editor closes: it
+                    // names the session it writes to.
+                    let target = self.narrow.nav.wide();
                     self.close_editor(cx);
-                    match self.narrow.nav.wide() {
+                    match target {
                         WideTarget::Session(key) => {
                             if self.selection != Selection::Session(key.clone()) {
                                 self.select_session(key, Some(window), cx);
@@ -175,6 +202,9 @@ impl MainView {
                     self.focus_brief = self.selection == Selection::New;
                 }
             }
+        }
+        if layout == Layout::Narrow && std::mem::take(&mut self.narrow.escape_pending) {
+            self.narrow_escape(window, cx);
         }
         if layout == Layout::Narrow {
             // A session selected from elsewhere opens its conversation.
@@ -424,15 +454,18 @@ impl MainView {
         cx.notify();
     }
 
-    /// Esc in the narrow window: one step back (`NarrowNav::escape`).
-    pub(super) fn narrow_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn menu_open(&self) -> bool {
         let chat_menu = self.chat.as_ref().is_some_and(|c| c.menu.is_some());
-        let menu_open = self.new.menu.is_some()
+        self.new.menu.is_some()
             || self.task_menu
             || chat_menu
             || self.update.confirm
-            || self.settings_menu.is_some();
-        if menu_open {
+            || self.settings_menu.is_some()
+    }
+
+    /// Esc in the narrow window: one step back (`NarrowNav::escape`).
+    pub(super) fn narrow_escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.menu_open() {
             self.new.menu = None;
             self.task_menu = false;
             self.settings_menu = None;
@@ -452,18 +485,32 @@ impl MainView {
         cx.notify();
     }
 
-    /// A field gave up the focus (Escape): the window keeps it, and in the
-    /// narrow editor Escape cancels it (the draft stays).
+    /// A field gave up the focus (Escape): the window keeps it. In the
+    /// narrow window the same Escape also goes one step back
+    /// (`narrow_escape` on the next frame): it closes the open menu, or
+    /// the editor (its draft stays).
     pub(super) fn field_blurred(&mut self, cx: &mut Context<Self>) {
         self.blur_composer = true;
-        if self.is_narrow() && self.narrow.nav.editor.is_some() {
-            self.close_editor(cx);
+        if self.is_narrow() && (self.narrow.nav.editor.is_some() || self.menu_open()) {
+            self.narrow.escape_pending = true;
         }
+        cx.notify();
     }
 
-    /// The chat's field back to the wide window's way.
+    /// The chat's field back to the wide window's way. What was written
+    /// for an answer stays for the next time.
     pub(super) fn close_editor(&mut self, cx: &mut Context<Self>) {
-        self.narrow.nav.editor = None;
+        if let Some(session) = self.narrow.nav.editor.take()
+            && self.narrow.editor_for != EditorFor::Message
+        {
+            let text = self.narrow.answer.read(cx).text().to_string();
+            let key = (session, std::mem::take(&mut self.narrow.editor_for));
+            if text.trim().is_empty() {
+                self.narrow.answer_drafts.remove(&key);
+            } else {
+                self.narrow.answer_drafts.insert(key, text);
+            }
+        }
         self.narrow.editor_for = EditorFor::Message;
         self.chat_composer.update(cx, |c, cx| {
             c.size = (FONT_SIZE, LINE_HEIGHT);

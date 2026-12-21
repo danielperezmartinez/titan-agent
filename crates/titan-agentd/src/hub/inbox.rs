@@ -74,6 +74,14 @@ fn line(state: &mut State) -> String {
     encode_line(&ServerMessage::Event(Event::Requests { requests }))
 }
 
+#[cfg(test)]
+impl State {
+    /// The last list sent (or that would have been sent).
+    pub(super) fn inbox_line(&self) -> String {
+        self.inbox.last.clone()
+    }
+}
+
 /// Sends the list to every subscribed client if it changed.
 pub(super) fn broadcast(state: &mut State) {
     // A chat that closed is forgotten.

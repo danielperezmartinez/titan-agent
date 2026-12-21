@@ -18,6 +18,7 @@ use super::chat_blocks::diff_text;
 use super::chat_markdown::markdown_text;
 use super::chat_select::Painter;
 use super::composer::{Composer, ComposerEvent};
+use super::narrow::EditorFor;
 
 /// A question of a request: (request, question).
 type QuestionAt = (String, String);
@@ -323,7 +324,18 @@ pub(super) fn request_block(
                 answer_button(format!("answer-{id}-reject"), "rechazar", false, true),
                 stacked,
             )
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                // The narrow chat has no field: the reason is written in
+                // the editor.
+                if stacked {
+                    if let Some(session) = this.chat.as_ref().map(|c| c.key.clone()) {
+                        let purpose = EditorFor::Reject {
+                            request: request_id.clone(),
+                        };
+                        this.open_answer_editor(&session, purpose, window, cx);
+                    }
+                    return;
+                }
                 let reason = this.chat_composer.read(cx).text().trim().to_string();
                 if reason.is_empty() {
                     return;
