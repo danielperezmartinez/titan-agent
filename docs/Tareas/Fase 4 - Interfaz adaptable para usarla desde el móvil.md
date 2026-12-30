@@ -2,10 +2,10 @@
 Nombre: Fase 4 - Interfaz adaptable para usarla desde el móvil
 Estado: Planificando
 Resumen: 'Adaptar la ventana de titan-agent a pantallas estrechas y al dedo, para usarla desde el móvil con las aplicaciones remotas de titan-ssh. Sustituye al plugin que iba a repetir la interfaz en Android. Se hace después de la 0.10.0.'
-Decisiones: '[[ADR-0023 Rust con GPUI y móvil por las apps remotas de titan-ssh]], aceptada por el usuario el 2026-12-17. Diseño: la opción B, elegida por el usuario el 2026-12-21, en [[Ventana estrecha con pestañas abajo y bandeja de peticiones]] (Propuesta). Reparto con titan-ssh: [[ADR-0026 Frontera con titan-ssh en el uso desde el móvil]] (Propuesta). Las notificaciones van aparte, en [[Plugin de titan-ssh para las notificaciones]], que pasará a titan-ssh.'
+Decisiones: '[[ADR-0023 Rust con GPUI y móvil por las apps remotas de titan-ssh]], aceptada por el usuario el 2026-12-17. Diseño: la opción B, elegida por el usuario el 2026-12-21, en [[Ventana estrecha con pestañas abajo y bandeja de peticiones]] (Propuesta). Reparto con titan-ssh: [[ADR-0026 Frontera con titan-ssh en el uso desde el móvil]] (Propuesta). Las notificaciones van aparte: «titan-ssh: Tareas/Plugin de notificaciones de titan-agent», que sustituye a [[Plugin de titan-ssh para las notificaciones]] (archivada).'
 Bloqueada: []
 Fecha de creación: 2026-11-14T15:28:51+01:00
-Última modificación: 2026-12-30T22:25:00+01:00
+Última modificación: 2026-12-30T22:40:00+01:00
 ---
 
 # Fase 4 - Interfaz adaptable para usarla desde el móvil
@@ -72,12 +72,12 @@ cada uno, están en
 - **Fuera de esta tarea, en titan-agent**: la vía genérica para abrir una sesión
   desde fuera (F16), en [[Tareas/Abrir una sesión desde fuera de la ventana]].
 - **titan-ssh** (se hace allí; se cita como texto porque los wikilinks no cruzan
-  bóvedas). Tareas escritas el 2026-12-21 en la rama
-  `docs/tareas-titan-agent-movil` de titan-ssh, pendientes de publicar:
+  bóvedas). Tareas publicadas en el `main` de titan-ssh el 2026-12-30:
   - F1, F2, F13 y el resumen de F1–F16: «titan-ssh: Tareas/titan-agent desde el
     móvil con las aplicaciones remotas» (paraguas, con las comprobaciones de F1,
     F2 y F13). F13 se apoya también en «titan-ssh: Tareas/Nitidez y escalado
-    HiDPI en las aplicaciones remotas».
+    HiDPI en las aplicaciones remotas» y en «titan-ssh: Tareas/Tamaño de una
+    ventana remota abierta en dos equipos».
   - F3: «titan-ssh: Tareas/Rueda con origen en el escritorio y las apps remotas
     de KDE».
   - F5 y F12: «titan-ssh: Tareas/Atrás y controles de la ventana en las
