@@ -5,10 +5,18 @@ Resumen: 'Plugin pequeño de titan-ssh que avisa en el móvil cuando una sesión
 Decisiones: '[[ADR-0023 Rust con GPUI y móvil por las apps remotas de titan-ssh]]: el usuario quiere conservar las notificaciones en el móvil en un plugin pequeño, y solo eso (2026-12-17).'
 Bloqueada: []
 Fecha de creación: 2026-12-17T09:20:00+01:00
-Última modificación: 2026-12-17T09:20:00+01:00
+Última modificación: 2026-12-30T22:25:00+01:00
 ---
 
 # Plugin de titan-ssh para las notificaciones
+
+> **Pasa a titan-ssh** (2026-12-21): es trabajo de titan-ssh según el reparto de
+> [[Decisiones/ADR-0026 Frontera con titan-ssh en el uso desde el móvil|ADR-0026]]
+> (F15). Su sustituta es «titan-ssh: Tareas/Plugin de notificaciones de
+> titan-agent», bloqueada por «titan-ssh: Tareas/Sistema de plugins». Esta nota
+> se archiva cuando esa tarea esté publicada en titan-ssh. Abrir una sesión
+> concreta al tocar el aviso depende de F16, que es de titan-agent:
+> [[Tareas/Abrir una sesión desde fuera de la ventana]].
 
 ## Objetivo
 
