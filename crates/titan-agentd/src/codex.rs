@@ -13,6 +13,7 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 use titan_agent_core::discovery::codex_session;
+use titan_agent_core::history::{PastSession, PastState};
 use titan_agent_core::quota::{Quota, parse_codex_rate_limits};
 use titan_agent_core::session::Session;
 use titan_agent_core::transcript::{
@@ -42,6 +43,11 @@ pub enum ReadError {
 /// Threads that are not loaded are still shown for this long after their last
 /// update, so a team run that just ended stays visible under its director.
 pub const RECENT_WINDOW_S: i64 = 20 * 60;
+
+/// Threads asked for in each page of the history.
+const HISTORY_PAGE: u32 = 100;
+/// Pages of the history at most: the 2000 most recent threads.
+const HISTORY_PAGES: usize = 20;
 
 /// Source kinds listed (every kind except the internal review and compact
 /// sub-agents).
@@ -263,6 +269,48 @@ impl CodexClient {
             .map(|_| ())
     }
 
+    /// Every thread that is not archived, the most recently updated first,
+    /// for the history (ADR-0025): page by page, at most
+    /// [`HISTORY_PAGES`] pages. Which of them are active is decided by the
+    /// caller, against [`CodexClient::sessions`].
+    pub fn history(&mut self) -> Result<Vec<PastSession>, String> {
+        let mut past = Vec::new();
+        let mut cursor: Option<String> = None;
+        for _ in 0..HISTORY_PAGES {
+            let page = self.request(
+                "thread/list",
+                json!({"limit": HISTORY_PAGE, "sortKey": "updated_at",
+                       "sourceKinds": SOURCE_KINDS, "cursor": cursor}),
+            )?;
+            for thread in page
+                .get("data")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                if let Some(session) = codex_session(thread, false) {
+                    let mut entry = PastSession::new(&session, PastState::Finished);
+                    let updated = thread.get("updatedAt").and_then(Value::as_i64);
+                    entry.last_ms = updated.map(|s| s * 1000).or(entry.last_ms);
+                    entry.prompt = thread
+                        .get("preview")
+                        .and_then(Value::as_str)
+                        .map(|text| text.split_whitespace().collect::<Vec<_>>().join(" "))
+                        .filter(|text| !text.is_empty());
+                    past.push(entry);
+                }
+            }
+            cursor = page
+                .get("nextCursor")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            if cursor.is_none() {
+                break;
+            }
+        }
+        Ok(past)
+    }
+
     /// Takes a thread out of the lists (and the sub-agents it spawned).
     pub fn archive(&mut self, thread: &str) -> Result<(), String> {
         self.request("thread/archive", json!({"threadId": thread}))
@@ -311,6 +359,10 @@ impl CodexClient {
     }
 
     pub fn quotas(&mut self) -> Result<Vec<Quota>, String> {
+        Ok(Vec::new())
+    }
+
+    pub fn history(&mut self) -> Result<Vec<PastSession>, String> {
         Ok(Vec::new())
     }
 

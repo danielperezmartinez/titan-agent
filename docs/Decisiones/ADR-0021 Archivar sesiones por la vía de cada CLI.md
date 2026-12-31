@@ -1,14 +1,14 @@
 ---
 Nombre: Archivar sesiones por la vía de cada CLI
 Número: 21
-Estado: Propuesta
+Estado: Reemplazada
 Resumen: 'Archivar una sesión la quita de las listas pidiéndoselo a su CLI: `claude rm` en Claude Code y `thread/archive` en Codex. La conversación se conserva y se recupera desde el resumen del proyecto. El daemon guarda la lista de archivadas, porque Claude Code no la tiene.'
 Decisión: Archivar con `claude rm` o `thread/archive`, recuperar con `claude --bg --resume` o `thread/unarchive`, y guardar la lista en `archived.json`.
 Consecuencias: Lo archivado también sale de `claude agents` y de Codex. En Claude Code puede borrar el worktree que creó para la sesión, y por eso se avisa antes.
 Reemplaza: []
-Reemplazada por: []
+Reemplazada por: ["[[ADR-0025 Historial de sesiones con la lista completa de cada CLI]]"]
 Fecha de creación: 2026-12-16T19:23:00+01:00
-Última modificación: 2026-12-17T11:30:00+01:00
+Última modificación: 2026-12-19T12:00:00+01:00
 ---
 
 # ADR-0021 · Archivar sesiones por la vía de cada CLI

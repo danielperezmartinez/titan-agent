@@ -29,8 +29,8 @@ use crate::claude::run_with_timeout;
 use crate::codex::{CodexClient, socket_path as codex_socket_path};
 
 mod archive;
-pub(crate) use archive::KEPT_CHECK;
 mod chat;
+mod history;
 mod hooks;
 mod images;
 mod inbox;
@@ -121,6 +121,8 @@ struct State {
     next_hook: u64,
     /// Sessions archived from here (ADR-0021).
     archive: archive::ArchiveStore,
+    /// Sessions that are no longer active (ADR-0025).
+    past: history::Past,
     /// Context of the Codex threads whose chat was opened: Codex says it
     /// only to who resumes the thread.
     contexts: HashMap<String, ContextUse>,
@@ -198,6 +200,7 @@ impl Hub {
                 inbox: Default::default(),
                 next_hook: 0,
                 archive,
+                past: history::Past::default(),
                 contexts: HashMap::new(),
             }),
         })
@@ -481,12 +484,15 @@ impl Hub {
                     }
                 });
             }
-            request @ (Request::SessionArchive { .. } | Request::SessionRestore { .. }) => {
+            request @ (Request::SessionArchive { .. }
+            | Request::SessionRestore { .. }
+            | Request::SessionResume { .. }) => {
                 let hub = Arc::clone(self);
                 std::thread::spawn(move || {
                     let answer = match request {
                         Request::SessionArchive { session, stop } => hub.archive(&session, stop),
                         Request::SessionRestore { session } => hub.restore(&session),
+                        Request::SessionResume { session } => hub.resume(&session),
                         _ => return,
                     };
                     if let Some(id) = id {
@@ -495,6 +501,15 @@ impl Hub {
                             Err((code, text)) => ServerMessage::error(id, code, text),
                         };
                         send_to(&hub.lock(), client, message);
+                    }
+                });
+            }
+            Request::SessionHistory => {
+                let hub = Arc::clone(self);
+                std::thread::spawn(move || {
+                    let history = hub.history();
+                    if let Some(id) = id {
+                        send_to(&hub.lock(), client, ServerMessage::result(id, &history));
                     }
                 });
             }

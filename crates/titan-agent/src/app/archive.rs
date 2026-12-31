@@ -33,7 +33,12 @@ impl MainView {
     /// `archivar` of a session's menu, opened at `at`: at once, or after a
     /// second menu when something is lost with it.
     pub(super) fn ask_archive(&mut self, key: &str, at: Point<Pixels>, cx: &mut Context<Self>) {
-        let Some(session) = self.session(key).cloned() else {
+        // Active, or from the history (ADR-0025).
+        let Some(session) = self
+            .session(key)
+            .cloned()
+            .or_else(|| self.past_session(key))
+        else {
             return;
         };
         let Some(warning) = warning(&session) else {

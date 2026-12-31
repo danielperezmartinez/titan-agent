@@ -112,12 +112,25 @@ impl Hub {
     }
 
     fn chat_open(self: &Arc<Self>, client: u64, session: &str) -> Result<Value, Failure> {
-        let known = self
-            .lock()
-            .sessions
-            .iter()
-            .find(|s| s.key == session)
-            .map(|s| (s.agent, s.cli_id.clone(), s.cwd.clone()));
+        let known = {
+            let state = self.lock();
+            // Active, or in the history (ADR-0025), maybe without its
+            // worktree: it goes on in its project's folder.
+            state
+                .sessions
+                .iter()
+                .find(|s| s.key == session)
+                .cloned()
+                .or_else(|| super::history::past_session(&state, session))
+                .map(|s| {
+                    let cwd = if std::path::Path::new(&s.cwd).is_dir() {
+                        s.cwd
+                    } else {
+                        s.project_root
+                    };
+                    (s.agent, s.cli_id, cwd)
+                })
+        };
         let (agent, thread, cwd) = match known {
             Some(found) => found,
             // A Codex thread that is not listed (not loaded and older than

@@ -1,6 +1,8 @@
-//! Claude Code sessions, from `claude agents --json` and, for the model shown
-//! in the agent pill and the facts of the detail panel, the tail of each
-//! session's local transcript. Who launched each one comes from the roster
+//! Claude Code sessions, from `claude agents --json --all`: the active ones
+//! and, for the history (ADR-0025), the stopped and finished ones. For the
+//! model shown in the agent pill and the facts of the detail panel, the tail
+//! of each active session's local transcript; for the brief of a past one,
+//! the beginning of its transcript, read once. Who launched each one comes from the roster
 //! of Claude Code's daemon, of which only that is read (ADR-0024). Nothing
 //! else under `~/.claude` is read (no credentials, ADR-0001).
 
@@ -9,16 +11,27 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant, SystemTime};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use titan_agent_core::discovery::{
-    claude_parents, claude_project_dir, last_model_in_transcript, parse_claude_agents,
-};
+use titan_agent_core::discovery::{claude_parents, claude_project_dir, last_model_in_transcript};
 use titan_agent_core::facts::{TranscriptFacts, transcript_facts};
+use titan_agent_core::history::{PastSession, claude_first_prompt, split_claude_agents};
 use titan_agent_core::session::Session;
 
 /// Bytes read from the end of a transcript to find the last model.
 const TRANSCRIPT_TAIL: u64 = 256 * 1024;
+/// Bytes read from the beginning of a transcript to find its brief.
+const TRANSCRIPT_HEAD: u64 = 16 * 1024;
+
+/// What the history shows of a past session besides what Claude Code
+/// lists, refreshed when its transcript changes.
+#[derive(Clone)]
+struct PastFacts {
+    path: PathBuf,
+    modified: Option<SystemTime>,
+    prompt: Option<String>,
+    branch: Option<String>,
+}
 
 pub struct ClaudeSource {
     command: String,
@@ -29,6 +42,8 @@ pub struct ClaudeSource {
     parents: HashMap<String, String>,
     /// Facts per transcript, refreshed when the file changes.
     facts: HashMap<PathBuf, (SystemTime, TranscriptFacts)>,
+    /// Past sessions by key.
+    past: HashMap<String, PastFacts>,
 }
 
 impl ClaudeSource {
@@ -41,15 +56,18 @@ impl ClaudeSource {
             roster: home.map(|home| home.join(".claude").join("daemon").join("roster.json")),
             parents: HashMap::new(),
             facts: HashMap::new(),
+            past: HashMap::new(),
         }
     }
 
-    pub fn sessions(&mut self) -> Result<Vec<Session>, String> {
+    /// The active sessions and the past ones, from one call: `--all` costs
+    /// the same as the short list (71 against 72 ms with 51 sessions).
+    pub fn sessions(&mut self) -> Result<(Vec<Session>, Vec<PastSession>), String> {
         let output = run_with_timeout(
-            Command::new(&self.command).args(["agents", "--json"]),
+            Command::new(&self.command).args(["agents", "--json", "--all"]),
             Duration::from_secs(15),
         )?;
-        let mut sessions = parse_claude_agents(&output)?;
+        let (mut sessions, mut past) = split_claude_agents(&output)?;
         if let Some(text) = self
             .roster
             .as_ref()
@@ -73,7 +91,48 @@ impl ClaudeSource {
                 session.facts.context = facts.context;
             }
         }
-        Ok(sessions)
+        self.past
+            .retain(|key, _| past.iter().any(|p| p.key() == key));
+        for p in &mut past {
+            self.past_facts(p);
+        }
+        Ok((sessions, past))
+    }
+
+    /// The last activity, brief and branch of a past session. Its
+    /// transcript is looked for once and read again only when it changes.
+    fn past_facts(&mut self, past: &mut PastSession) {
+        let Some(dir) = &self.projects_dir else {
+            return;
+        };
+        let session = &past.session;
+        let full_id = session.key.strip_prefix("cl:").unwrap_or(&session.key);
+        let known = self.past.get(&session.key).filter(|f| f.path.exists());
+        let path = match known {
+            Some(facts) => facts.path.clone(),
+            None => transcript(dir, &session.cwd, full_id),
+        };
+        let modified = std::fs::metadata(&path).and_then(|m| m.modified()).ok();
+        let facts = match self.past.get(&session.key) {
+            Some(facts) if facts.path == path && facts.modified == modified => facts.clone(),
+            _ => PastFacts {
+                prompt: read_head(&path, TRANSCRIPT_HEAD)
+                    .ok()
+                    .and_then(|head| claude_first_prompt(&head)),
+                branch: crate::git::branch(&session.cwd),
+                path,
+                modified,
+            },
+        };
+        if let Some(at) = facts
+            .modified
+            .and_then(|m| m.duration_since(UNIX_EPOCH).ok())
+        {
+            past.last_ms = Some(at.as_millis() as i64);
+        }
+        past.prompt = facts.prompt.clone();
+        past.session.facts.branch = facts.branch.clone();
+        self.past.insert(past.session.key.clone(), facts);
     }
 
     fn facts(&mut self, path: &Path) -> TranscriptFacts {
@@ -120,6 +179,12 @@ pub fn transcript(projects: &Path, cwd: &str, id: &str) -> PathBuf {
         .map(|dir| dir.path().join(&name))
         .find(|path| path.exists())
         .unwrap_or(expected)
+}
+
+fn read_head(path: &Path, bytes: u64) -> std::io::Result<String> {
+    let mut buffer = Vec::new();
+    File::open(path)?.take(bytes).read_to_end(&mut buffer)?;
+    Ok(String::from_utf8_lossy(&buffer).into_owned())
 }
 
 fn read_tail(path: &Path, bytes: u64) -> std::io::Result<String> {
