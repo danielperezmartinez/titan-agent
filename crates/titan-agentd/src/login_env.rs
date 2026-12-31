@@ -237,10 +237,18 @@ mod tests {
 
     #[cfg(unix)]
     fn fake_shell(dir: &std::path::Path, body: &str) -> std::path::PathBuf {
-        use std::os::unix::fs::PermissionsExt;
+        let source = dir.join("shell.src");
+        std::fs::write(&source, format!("#!/bin/sh\n{body}\n")).unwrap();
+        // Another process writes the executable: if this one held it open for
+        // writing, a fork from a parallel test would inherit the descriptor
+        // and running the script would fail with "Text file busy".
         let path = dir.join("shell");
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let status = std::process::Command::new("install")
+            .args(["-m", "755"])
+            .args([&source, &path])
+            .status()
+            .unwrap();
+        assert!(status.success());
         path
     }
 

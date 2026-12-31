@@ -34,6 +34,14 @@ pub(super) struct Waiting {
 }
 
 impl Waiting {
+    pub(super) fn session(&self) -> &str {
+        &self.session
+    }
+
+    pub(super) fn request(&self) -> &ChatRequest {
+        &self.request
+    }
+
     /// `client` went away: whether some hook still waits for this.
     pub(super) fn forget(&mut self, client: u64) -> bool {
         self.askers.retain(|(c, _)| *c != client);
@@ -74,6 +82,7 @@ impl Hub {
                 askers: vec![(client, id)],
                 at: Instant::now(),
             });
+            super::inbox::broadcast(&mut state);
             request
         };
         self.chat_broadcast(&session.clone(), Event::ChatRequest { session, request });
@@ -109,6 +118,7 @@ impl Hub {
         let output =
             hook_output(&state.hooks[index].input, answer).map_err(|e| ("bad_request", e))?;
         let waiting = state.hooks.remove(index);
+        super::inbox::broadcast(&mut state);
         for (client, id) in waiting.askers {
             send_to(
                 &state,
@@ -199,6 +209,9 @@ pub(super) fn settle(state: &mut State) {
         });
     state.hooks = kept;
     let gone: Vec<Waiting> = gone;
+    if !gone.is_empty() {
+        super::inbox::broadcast(state);
+    }
     for waiting in gone {
         for (client, id) in waiting.askers {
             no_decision(state, client, id);

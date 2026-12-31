@@ -7,7 +7,7 @@ Decisión: Árbol de proyectos importados con `+` por proyecto y grupo «otras c
 Reemplaza: ["[[Ventana principal al estilo Claude Code Desktop]]"]
 Reemplazada por: ["[[Proyectos en orden manual y borrador sin comando]]"]
 Fecha de creación: 2026-11-17T23:40:00+01:00
-Última modificación: 2026-12-16T16:24:47+01:00
+Última modificación: 2026-12-31T08:41:37+01:00
 ---
 
 # Ventana principal con proyectos importados y monitor por sesión directora
@@ -118,4 +118,4 @@ Lo que no se nombra aquí no cambia respecto a la decisión que sustituye:
   base). El monitor la usa al revés: de la sesión a sus encargos.
 - [[Monitor del proyecto en tres vistas]] sigue vigente para el contenido de
   las vistas. Esta decisión cambia solo desde dónde se abre y su barra.
-- Previa: `design/preview/Proyectos.dc.html`, en la rama de la 0.7.0.
+- Previa: `design/preview/Proyectos.dc.html`.

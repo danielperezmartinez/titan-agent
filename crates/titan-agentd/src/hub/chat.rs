@@ -12,7 +12,7 @@ use std::sync::mpsc::{self, Sender};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use titan_agent_core::chat::ChatAnswer;
+use titan_agent_core::chat::{ChatAnswer, ChatRequest};
 use titan_agent_core::protocol::{ChatFilesResult, ChatMenuResult, Event, Request, ServerMessage};
 use titan_agent_core::session::AgentCli;
 
@@ -86,9 +86,7 @@ impl Hub {
                 session,
                 request,
                 answer,
-            } => self.ask(client, &session, |reply| {
-                Command::Answer(request, answer, reply)
-            }),
+            } => self.answer_anywhere(client, &session, request, answer),
             Request::ChatMenu { session } => self.ask(client, &session, Command::Menu),
             Request::ChatCommand {
                 session,
@@ -114,12 +112,25 @@ impl Hub {
     }
 
     fn chat_open(self: &Arc<Self>, client: u64, session: &str) -> Result<Value, Failure> {
-        let known = self
-            .lock()
-            .sessions
-            .iter()
-            .find(|s| s.key == session)
-            .map(|s| (s.agent, s.cli_id.clone(), s.cwd.clone()));
+        let known = {
+            let state = self.lock();
+            // Active, or in the history (ADR-0025), maybe without its
+            // worktree: it goes on in its project's folder.
+            state
+                .sessions
+                .iter()
+                .find(|s| s.key == session)
+                .cloned()
+                .or_else(|| super::history::past_session(&state, session))
+                .map(|s| {
+                    let cwd = if std::path::Path::new(&s.cwd).is_dir() {
+                        s.cwd
+                    } else {
+                        s.project_root
+                    };
+                    (s.agent, s.cli_id, cwd)
+                })
+        };
         let (agent, thread, cwd) = match known {
             Some(found) => found,
             // A Codex thread that is not listed (not loaded and older than
@@ -204,9 +215,28 @@ impl Hub {
         let hub = Arc::clone(self);
         let key = session.to_string();
         std::thread::spawn(move || start(hub, key, generation, rx, ready_tx));
-        ready_rx
+        let snapshot = ready_rx
             .recv_timeout(ANSWER_LIMIT)
-            .unwrap_or_else(|_| Err(("chat", "la sesión no respondió".into())))
+            .unwrap_or_else(|_| Err(("chat", "la sesión no respondió".into())))?;
+        self.snapshot_requests(session, &snapshot);
+        Ok(snapshot)
+    }
+
+    /// The requests of the first state of a chat (a Codex history may
+    /// rebuild a question that still waits) go to the inbox, as those of
+    /// every later state do.
+    fn snapshot_requests(&self, session: &str, snapshot: &Value) {
+        let Some(requests) = snapshot
+            .pointer("/state/requests")
+            .and_then(|r| serde_json::from_value::<Vec<ChatRequest>>(r.clone()).ok())
+        else {
+            return;
+        };
+        let mut state = self.lock();
+        if state.chats.contains_key(session) {
+            state.inbox.chat_state(session, &requests);
+            super::inbox::broadcast(&mut state);
+        }
     }
 
     /// A worker ended: its chat goes away (if it is still its own) and
@@ -220,7 +250,9 @@ impl Hub {
         {
             return;
         }
-        if let Some(entry) = state.chats.remove(session)
+        let removed = state.chats.remove(session);
+        super::inbox::broadcast(&mut state);
+        if let Some(entry) = removed
             && let Some(reason) = reason
         {
             let event = Event::ChatState(titan_agent_core::chat::ChatState {
@@ -268,6 +300,7 @@ impl Hub {
         });
         if last && let Some(entry) = state.chats.remove(session) {
             let _ = entry.tx.send(Command::Close);
+            super::inbox::broadcast(&mut state);
         }
     }
 
@@ -301,9 +334,53 @@ impl Hub {
         call(&tx, command)
     }
 
+    /// `chat_answer`: by the chat of this client or, from the inbox, by
+    /// the chat another client has open, or straight to the waiting hook
+    /// when no chat is open.
+    fn answer_anywhere(
+        &self,
+        client: u64,
+        session: &str,
+        request: String,
+        answer: ChatAnswer,
+    ) -> Result<Value, Failure> {
+        let tx = {
+            let state = self.lock();
+            match state.chats.get(session) {
+                Some(entry) if entry.viewers.contains(&client) => None,
+                Some(entry) => Some(entry.tx.clone()),
+                None => {
+                    let waits = state
+                        .hooks
+                        .iter()
+                        .any(|w| w.session() == session && w.request().id == request);
+                    drop(state);
+                    if waits {
+                        self.answer_hook(session, &request, &answer)?;
+                        return Ok(json!({}));
+                    }
+                    None
+                }
+            }
+        };
+        match tx {
+            Some(tx) => call(&tx, |reply| Command::Answer(request, answer, reply)),
+            None => self.ask(client, session, |reply| {
+                Command::Answer(request, answer, reply)
+            }),
+        }
+    }
+
     /// Sends `event` to every client that has the chat of `session` open.
     pub(super) fn chat_broadcast(&self, session: &str, event: Event) {
-        let state = self.lock();
+        let mut state = self.lock();
+        if !state.chats.contains_key(session) {
+            return;
+        }
+        if let Event::ChatState(chat) = &event {
+            state.inbox.chat_state(session, &chat.requests);
+            super::inbox::broadcast(&mut state);
+        }
         let Some(entry) = state.chats.get(session) else {
             return;
         };
@@ -333,4 +410,52 @@ pub(super) fn menu_result(entries: Vec<titan_agent_core::chat::MenuEntry>) -> Va
 
 pub(super) fn files_result(files: Vec<String>) -> Value {
     serde_json::to_value(ChatFilesResult { files }).unwrap_or(Value::Null)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hub::Config;
+    use titan_agent_core::chat::RequestKind;
+
+    fn hub() -> Arc<Hub> {
+        Hub::new(Config {
+            claude: "claude".into(),
+            codex: "codex".into(),
+            poll: Duration::from_secs(1),
+            home: None,
+            config_dir: None,
+            hook_command: None,
+        })
+    }
+
+    #[test]
+    fn the_requests_of_a_chat_s_first_state_reach_the_inbox() {
+        let hub = hub();
+        let request = ChatRequest {
+            id: "q1".into(),
+            turn: "t1".into(),
+            kind: RequestKind::Command {
+                command: "ls".into(),
+                cwd: None,
+                reason: None,
+            },
+        };
+        let snapshot = json!({"session": "cx:t", "items": [], "state": {"requests": [request]}});
+        // A chat that is not open (any more) adds nothing.
+        hub.snapshot_requests("cx:t", &snapshot);
+        assert!(!hub.lock().inbox_line().contains("\"q1\""));
+        hub.lock().chats.insert(
+            "cx:t".into(),
+            ChatEntry {
+                viewers: HashSet::new(),
+                tx: mpsc::channel().0,
+                generation: 0,
+            },
+        );
+        hub.snapshot_requests("cx:t", &snapshot);
+        let line = hub.lock().inbox_line();
+        assert!(line.contains("\"requests\""), "{line}");
+        assert!(line.contains("\"q1\"") && line.contains("cx:t"), "{line}");
+    }
 }

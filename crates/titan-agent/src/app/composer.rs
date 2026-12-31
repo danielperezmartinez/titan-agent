@@ -12,7 +12,8 @@
 //! completes or rewrites it.
 
 use titan_agent::composer::{
-    ComposerText, EditKey, Effect, MAX_ROWS, MIN_ROWS, edit_key, normalize_paste, rows_shown,
+    ComposerText, EditKey, Effect, EnterMode, MAX_ROWS, MIN_ROWS, edit_key, edit_key_in,
+    normalize_paste, rows_shown,
 };
 use titan_agent::undo::History;
 
@@ -31,7 +32,7 @@ use super::images::{ATTACHED_ROW, Attached, Source, attached_row};
 
 mod paint;
 
-use paint::{ComposerElement, LaidLine};
+use paint::{ComposerElement, LaidLine, Metrics};
 
 pub const FONT_SIZE: f32 = 13.;
 pub const LINE_HEIGHT: f32 = 19.;
@@ -90,6 +91,13 @@ pub struct Composer {
     pub menu: bool,
     /// Images that go with the text.
     pub(super) attached: Vec<Attached>,
+    /// Text size and line height (the narrow window's are bigger).
+    pub size: (f32, f32),
+    /// What Enter does (the narrow editor breaks the line).
+    pub enter: EnterMode,
+    /// The field takes the whole height of its parent (the narrow editor)
+    /// instead of growing with its text.
+    pub fill: bool,
 }
 
 impl EventEmitter<ComposerEvent> for Composer {}
@@ -115,6 +123,16 @@ impl Composer {
             last_sent: None,
             menu: false,
             attached: Vec::new(),
+            size: (FONT_SIZE, LINE_HEIGHT),
+            enter: EnterMode::Send,
+            fill: false,
+        }
+    }
+
+    fn metrics(&self) -> Metrics {
+        Metrics {
+            font: px(self.size.0),
+            line: px(self.size.1),
         }
     }
 
@@ -237,10 +255,21 @@ impl Composer {
             cx.stop_propagation();
             return;
         }
+        // Only images: Ctrl+Enter sends them where Enter breaks the line.
+        if self.enter == EnterMode::Newline
+            && !self.attached.is_empty()
+            && self.content.text.trim().is_empty()
+            && self.content.marked.is_none()
+            && edit_key_in(keystroke, self.enter) == Some(EditKey::Enter)
+        {
+            cx.emit(ComposerEvent::Submit);
+            cx.stop_propagation();
+            return;
+        }
         // Without text, the keys of a message act on its images.
         if plain && !self.attached.is_empty() && self.content.text.trim().is_empty() {
             match keystroke.key.as_str() {
-                "enter" if self.content.marked.is_none() => {
+                "enter" if self.content.marked.is_none() && self.enter == EnterMode::Send => {
                     cx.emit(ComposerEvent::Submit);
                     cx.stop_propagation();
                     return;
@@ -254,7 +283,7 @@ impl Composer {
                 _ => {}
             }
         }
-        if let Some(key) = edit_key(keystroke) {
+        if let Some(key) = edit_key_in(keystroke, self.enter) {
             match self.content.press(key, self.last_sent.as_deref()) {
                 Effect::Nothing => {}
                 Effect::Edited => {
@@ -411,7 +440,7 @@ impl Composer {
 
     /// Offset one visual line above or below the cursor, keeping its x.
     fn vertical(&mut self, down: bool) -> Option<usize> {
-        let line_height = px(LINE_HEIGHT);
+        let line_height = px(self.size.1);
         let position = self.position_for_offset(self.content.cursor())?;
         let x = *self.goal_x.get_or_insert(position.x);
         let y = if down {
@@ -478,7 +507,7 @@ impl Composer {
     }
 
     fn scroll_wheel(&mut self, event: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
-        let delta = event.delta.pixel_delta(px(LINE_HEIGHT)).y;
+        let delta = event.delta.pixel_delta(px(self.size.1)).y;
         self.scroll = (self.scroll - delta).clamp(px(0.), self.max_scroll());
         cx.stop_propagation();
         cx.notify();
@@ -495,8 +524,13 @@ impl Composer {
     }
 
     fn max_scroll(&self) -> Pixels {
+        let all = px(self.size.1) * self.visual_lines as f32;
+        if self.fill {
+            let shown = self.bounds.map_or(all, |b| b.size.height);
+            return (all - shown).max(px(0.));
+        }
         let shown = self.rows();
-        px(LINE_HEIGHT) * self.visual_lines.saturating_sub(shown) as f32
+        px(self.size.1) * self.visual_lines.saturating_sub(shown) as f32
     }
 }
 
@@ -617,7 +651,7 @@ impl EntityInputHandler for Composer {
         let start = self.position_for_offset(range.start)?;
         Some(Bounds::new(
             self.origin + start,
-            size(px(2.), px(LINE_HEIGHT)),
+            size(px(2.), px(self.size.1)),
         ))
     }
 
@@ -660,7 +694,14 @@ impl Render for Composer {
             .px(px(pad_x))
             .py(px(pad_y))
             .w_full()
-            .h(px(LINE_HEIGHT * shown as f32 + row + 2. * pad_y + 2.))
+            .map(|d| {
+                if self.fill {
+                    d.h_full()
+                        .min_h(px(self.size.1 * 2. + row + 2. * pad_y + 2.))
+                } else {
+                    d.h(px(self.size.1 * shown as f32 + row + 2. * pad_y + 2.))
+                }
+            })
             .border_1()
             .border_color(if focused {
                 color(theme::ACCENT)
@@ -669,8 +710,8 @@ impl Render for Composer {
             })
             .rounded(px(4.))
             .bg(color(theme::SURFACE))
-            .text_size(px(FONT_SIZE))
-            .line_height(px(LINE_HEIGHT))
+            .text_size(px(self.size.0))
+            .line_height(px(self.size.1))
             .when(!self.single, |d| {
                 d.drag_over::<ExternalPaths>(|d, _, _, _| d.border_color(color(theme::ACCENT)))
                     .on_drop(cx.listener(|_, paths: &ExternalPaths, _, cx| {

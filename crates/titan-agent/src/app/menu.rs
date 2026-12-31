@@ -108,6 +108,16 @@ pub(super) fn menu_list(
     items: Vec<MenuItem>,
     cx: &mut Context<MainView>,
 ) -> Div {
+    menu_list_rows(title, items, 32., cx)
+}
+
+/// [`menu_list`] with rows `row` px high (48 in the narrow window).
+pub(super) fn menu_list_rows(
+    title: &'static str,
+    items: Vec<MenuItem>,
+    row: f32,
+    cx: &mut Context<MainView>,
+) -> Div {
     div()
         .flex()
         .flex_col()
@@ -134,7 +144,7 @@ pub(super) fn menu_list(
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .min_h(px(32.))
+                .min_h(px(row))
                 .px(px(8.))
                 .rounded(px(4.))
                 .bg(if item.selected {

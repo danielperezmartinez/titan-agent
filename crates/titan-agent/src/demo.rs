@@ -30,8 +30,9 @@ pub enum MouseStep {
     Up,
 }
 
-const WIDTH: std::ops::RangeInclusive<u32> = 640..=7680;
-const HEIGHT: std::ops::RangeInclusive<u32> = 480..=4320;
+// From a phone's narrow window (Fase 4) to an 8K screen.
+const WIDTH: std::ops::RangeInclusive<u32> = 320..=7680;
+const HEIGHT: std::ops::RangeInclusive<u32> = 320..=4320;
 const MAX_PAUSE_MS: u64 = 10_000;
 const NAMED_KEYS: [&str; 15] = [
     "f2",
@@ -51,8 +52,8 @@ const NAMED_KEYS: [&str; 15] = [
     "space",
 ];
 
-/// Parses `<width>x<height>` in logical pixels, within 640..=7680 by
-/// 480..=4320.
+/// Parses `<width>x<height>` in logical pixels, within 320..=7680 by
+/// 320..=4320.
 pub fn parse_size(text: &str) -> Result<(u32, u32), String> {
     let bad = || format!("tamaño no válido: «{text}» (se espera ANCHOxALTO, p. ej. 1100x800)");
     let (w, h) = text.split_once('x').ok_or_else(bad)?;

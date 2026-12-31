@@ -119,6 +119,15 @@ pub enum Request {
     /// Bring an archived session back. Answered with `{}`; errors
     /// `unknown_session` and `restore_failed`.
     SessionRestore { session: String },
+    /// The sessions that are no longer active, of every project
+    /// (ADR-0025): stopped, finished and Codex threads at rest. Answered
+    /// with [`HistoryResult`]; the archived ones come in `sessions`.
+    SessionHistory,
+    /// Wake a stopped or finished Claude Code session of the history
+    /// without a turn (`claude --bg --resume`). Answered with `{}`; errors
+    /// `unknown_session`, `unsupported` (not Claude Code) and
+    /// `resume_failed`.
+    SessionResume { session: String },
     /// Open the session's working folder in the file manager.
     OpenFolder { session: String },
     /// Launch a new session with the official CLI (ADR-0016). `token` is
@@ -291,6 +300,12 @@ pub struct ChatMenuResult {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ChatFilesResult {
     pub files: Vec<String>,
+}
+
+/// Answer of `session_history`, the most recent first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HistoryResult {
+    pub sessions: Vec<crate::history::PastSession>,
 }
 
 /// Answer of `project_add`.
@@ -476,6 +491,19 @@ pub enum Event {
         session: String,
         request: crate::chat::ChatRequest,
     },
+    /// Every request that waits for the user, of every session (the inbox
+    /// of the narrow window): sent after `subscribe` and whenever it
+    /// changes, oldest first.
+    Requests { requests: Vec<PendingRequest> },
+}
+
+/// A request that waits for the user, in the `requests` event.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PendingRequest {
+    pub session: String,
+    pub request: crate::chat::ChatRequest,
+    /// When the daemon first saw it (Unix ms).
+    pub since_ms: i64,
 }
 
 /// The events of one open team task, as written by `titan-team`.

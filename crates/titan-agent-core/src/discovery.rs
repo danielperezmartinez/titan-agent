@@ -31,7 +31,7 @@ pub fn parse_claude_agents(json: &str) -> Result<Vec<Session>, String> {
     Ok(entries.iter().filter_map(claude_session).collect())
 }
 
-fn claude_session(entry: &Value) -> Option<Session> {
+pub(crate) fn claude_session(entry: &Value) -> Option<Session> {
     let text = |key: &str| entry.get(key).and_then(Value::as_str).map(str::to_string);
     let session_id = text("sessionId");
     let short_id = text("id");

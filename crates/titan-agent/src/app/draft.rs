@@ -105,7 +105,7 @@ impl MainView {
         )
     }
 
-    fn folder(&self) -> Option<String> {
+    pub(super) fn folder(&self) -> Option<String> {
         self.new
             .folder
             .clone()
@@ -203,6 +203,7 @@ impl MainView {
             view.update(cx, |view, cx| view.adopt(terminal, cx));
             self.terminals.insert(key.clone(), view);
         }
+        self.narrow_launched(&key);
         if key.starts_with("launch:") {
             // The new session starts on its conversation, whatever the
             // previous one showed.
@@ -454,7 +455,7 @@ impl MainView {
     }
 
     /// Title and options of a menu of the "new session" box.
-    fn new_menu_items(&self, menu: Menu) -> (&'static str, Vec<MenuItem>) {
+    pub(super) fn new_menu_items(&self, menu: Menu) -> (&'static str, Vec<MenuItem>) {
         let agent = self.new.form.agent;
         let chosen = self.new.form.get(agent).clone();
         let set = |menu: Menu, value: String| -> Pick {

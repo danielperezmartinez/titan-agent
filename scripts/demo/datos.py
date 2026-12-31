@@ -63,7 +63,7 @@ CLAUDE = [
     # id, sessionId, cwd, kind, status, state, name, minutes ago, model
     ("d1r3c70r", "00000000-0000-4000-8000-0000000000d1", SSH, "background", "busy", None,
      "titan-ssh: sftp renombrar", 25, "claude-opus-5-5"),
-    ("r3v1s4r0", "00000000-0000-4000-8000-0000000000d2", SSH, "interactive", "idle", None,
+    ("r3v1s4r0", "00000000-0000-4000-8000-0000000000d2", SSH, "interactive", "waiting", "blocked",
      "repasar el changelog", 80, "claude-sonnet-5-5"),
     ("w3bn0t45", "00000000-0000-4000-8000-0000000000d3", WEB, "background", "waiting", "blocked",
      "web-notas: maqueta del editor", 12, "claude-opus-5-5"),
@@ -165,6 +165,39 @@ for short, sid, cwd, kind, status, state, name, ago, model in CLAUDE:
     CONTEXT[0] = {"d1r3c70r": 742_000, "5yncd1r3": 181_000}.get(short, 63_000)
     mode = cl({"type": "permission-mode", "permissionMode": "auto"})
     write(transcript, "\n".join(cl_conversation(sid, model) + [mode]) + "\n")
+# Past sessions of titan-ssh (ADR-0025): `claude agents --json --all` gives
+# them without a process, stopped or done; their transcripts are as old as
+# their last activity. One's worktree is gone.
+PAST = [
+    # id, sessionId, cwd, state, name, hours ago, first message
+    ("r3c0n3c7", "00000000-0000-4000-8000-0000000000e1", SYNC, "stopped",
+     "titan-ssh: reconexión al despertar", 15, "Reconecta las sesiones SSH al volver de la suspensión."),
+    ("h014h014", "00000000-0000-4000-8000-0000000000e2", SSH, "stopped", "HOLA", 15.2, "hola"),
+    ("p4r4p3r7", "00000000-0000-4000-8000-0000000000e3",
+     os.path.join(SSH, ".claude", "worktrees", "puertos"), "done",
+     "titan-ssh: reenvío de puertos", 50, "Añade el reenvío de puertos local con su test."),
+    ("73m405cu", "00000000-0000-4000-8000-0000000000e4", SSH, "done",
+     "titan-ssh: tema oscuro", 74, "Revisa los colores del tema oscuro en la lista de hosts."),
+]
+# Many older ones, as in a project used for months: the summary draws the
+# first 25 and «mostrar más» the rest (scenes historial-largo*).
+TOPICS = ["claves", "túneles", "alias", "copias", "registro", "proxy", "agente", "sftp",
+          "terminal", "colores", "atajos", "hosts"]
+for n in range(40):
+    topic = TOPICS[n % len(TOPICS)]
+    PAST.append((f"o1d{n:05d}", f"00000000-0000-4000-8000-0000000010{n:02d}", SSH,
+                 "done", f"titan-ssh: {topic} {n // len(TOPICS) + 1}", 100 + 30 * n,
+                 f"Repasa {topic} en la versión {n // len(TOPICS) + 1}."))
+for short, sid, cwd, state, name, hours, first in PAST:
+    at = NOW_MS - int(hours * 3_600_000)
+    agents.append({"id": short, "cwd": cwd, "kind": "background", "state": state,
+                   "startedAt": at - 1_800_000, "sessionId": sid, "name": name})
+    transcript = os.path.join(HOME, ".claude", "projects", escaped(cwd), sid + ".jsonl")
+    write(transcript, "\n".join([
+        cl_user(sid[-2:] + "1", first),
+        cl_assistant(sid[-2:] + "2", "claude-sonnet-5-5", [{"type": "text", "text": "Hecho."}]),
+    ]) + "\n")
+    os.utime(transcript, (at / 1000, at / 1000))
 write(os.path.join(DIR, "agents.json"), json.dumps(agents))
 # The roster of Claude Code's daemon: «sincronizar hosts» was launched by
 # «sftp renombrar» and hangs from it in the tree (ADR-0024). Invented keys.
@@ -211,6 +244,23 @@ write(os.path.join(DIR, "hook-plan.json"), json.dumps({
     "hook_event_name": "PermissionRequest", "tool_name": "ExitPlanMode",
     "tool_input": {"plan": "## Plan\n\n1. Leer `hosts.toml` del equipo\n2. Fusionar sin duplicados\n"
                             "3. Subir el máximo a 64 y probarlo"}}, ensure_ascii=False))
+
+# More requests at once, of other sessions, for the narrow window's inbox
+# (scenes estrecho-*): a command of «repasar el changelog», which waits, and
+# an edit of «maqueta del editor». A hook of a session without a dialog is
+# taken as answered in the terminal (settle).
+write(os.path.join(DIR, "hook-orden.json"), json.dumps({
+    "session_id": "00000000-0000-4000-8000-0000000000d2", "cwd": SSH,
+    "hook_event_name": "PermissionRequest", "tool_name": "Bash",
+    "tool_input": {"command": "git log --oneline v0.6.0..HEAD", "description": "Lista los cambios desde la 0.6.0"}},
+    ensure_ascii=False))
+write(os.path.join(DIR, "hook-edicion.json"), json.dumps({
+    "session_id": "00000000-0000-4000-8000-0000000000d3", "cwd": WEB,
+    "hook_event_name": "PermissionRequest", "tool_name": "Edit",
+    "tool_input": {"file_path": os.path.join(WEB, "src", "editor", "barra.css"),
+                   "old_string": ".barra {\n  width: 240px;\n}\n",
+                   "new_string": ".barra {\n  width: 280px;\n  border-right: 1px solid var(--linea);\n}\n"}},
+    ensure_ascii=False))
 
 # --- Team of titan-ssh: team.toml and events --------------------------------
 
@@ -403,6 +453,12 @@ threads = {
                            "params": {"threadId": "th-web", "turnId": "w1", "itemId": "fc-web",
                                       "startedAtMs": 0}}},
 }
+# A Codex thread of titan-ssh at rest for two days: only in the history.
+threads["th-clippy"] = {"cwd": SSH, "source": "cli", "name": "avisos de clippy",
+                        "preview": "Quita los avisos de clippy del agente en Go y Rust",
+                        "updated": NOW_S - 2 * 86_400 - 3_000, "model": "gpt-6.1-sol",
+                        "items": [("c1", user("Quita los avisos de clippy del agente en Go y Rust")),
+                                  ("c1", agent("Quitados los 7 avisos."))]}
 # A Codex session with every kind of activity: a finished turn (folded) and
 # one that runs and asks without waiting (scenes codex*).
 def ran(command, out="", ms=186, code=0, actions=None):

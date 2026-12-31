@@ -32,6 +32,11 @@ impl Renames {
         Some(editing.field.clone())
     }
 
+    /// The field of the row being written, whichever it is.
+    pub(super) fn field_of_editing(&self) -> Option<Entity<Composer>> {
+        self.editing.as_ref().map(|e| e.field.clone())
+    }
+
     pub(super) fn sent(&self, key: &str) -> Option<&str> {
         self.sent.get(key).map(String::as_str)
     }

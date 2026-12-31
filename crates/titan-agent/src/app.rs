@@ -29,7 +29,9 @@ use titan_agent_core::archive::ArchivedSession;
 use titan_agent_core::chat::claude::hooks::GlobalHook;
 use titan_agent_core::launch::LaunchDefaults;
 use titan_agent_core::monitor::TaskId;
-use titan_agent_core::protocol::{ProjectInfo, SourceStatus, TeamTask, TerminalRef};
+use titan_agent_core::protocol::{
+    PendingRequest, ProjectInfo, SourceStatus, TeamTask, TerminalRef,
+};
 use titan_agent_core::quota::Quota;
 use titan_agent_core::session::{AgentCli, Session};
 
@@ -49,10 +51,12 @@ mod context_menu;
 mod detail;
 mod draft;
 mod header;
+mod history;
 mod images;
 mod menu;
 mod messages;
 mod monitor;
+mod narrow;
 mod nav;
 mod rename;
 mod reorder;
@@ -150,6 +154,8 @@ pub struct MainView {
     archived: Vec<ArchivedSession>,
     archiving: HashSet<String>,
     coming_back: Option<String>,
+    /// The sessions that are no longer active (ADR-0025).
+    history: history::HistoryUi,
     /// Sizes of the panes the user resized.
     panes: titan_agent::panes::PaneSizes,
     /// What the selected project shows.
@@ -166,6 +172,8 @@ pub struct MainView {
     /// Real session of each launch, from the last snapshot (it can arrive
     /// before the launch's own answer).
     resolved: HashMap<String, String>,
+    /// Every request that waits for the user (daemon's `requests`).
+    requests: Vec<PendingRequest>,
     /// Open team tasks and CLI quotas, from the last snapshot.
     teams: Vec<TeamTask>,
     quotas: Vec<Quota>,
@@ -185,6 +193,8 @@ pub struct MainView {
     lane_window_s: i64,
     /// Window width, for views that place things in pixels.
     viewport_w: f32,
+    /// The narrow layout's state (`app/narrow.rs`).
+    narrow: narrow::NarrowUi,
     /// The updater of the daemon and the `[^]` notice.
     update: update_notice::UpdateUi,
     _composer_events: Subscription,
@@ -221,6 +231,7 @@ impl MainView {
                 if this
                     .update(cx, |view, cx| {
                         view.now_ms = now_ms();
+                        view.history_tick();
                         cx.notify();
                     })
                     .is_err()
@@ -280,9 +291,15 @@ impl MainView {
                         this.chat_input_changed(cx);
                         cx.notify();
                     }
-                    ComposerEvent::Submit => this.chat_submit(cx),
+                    ComposerEvent::Submit => {
+                        if this.narrow.nav.editor.is_some() {
+                            this.editor_send(cx);
+                        } else {
+                            this.chat_submit(cx);
+                        }
+                    }
                     ComposerEvent::Blurred => {
-                        this.blur_composer = true;
+                        this.field_blurred(cx);
                         cx.notify();
                     }
                     ComposerEvent::MenuKey(key) => this.chat_menu_key(*key, cx),
@@ -298,10 +315,7 @@ impl MainView {
                         cx.notify();
                     }
                     ComposerEvent::Submit => this.launch(cx),
-                    ComposerEvent::Blurred => {
-                        this.blur_composer = true;
-                        cx.notify();
-                    }
+                    ComposerEvent::Blurred => this.field_blurred(cx),
                     ComposerEvent::MenuKey(_) => {}
                 },
             );
@@ -390,6 +404,7 @@ impl MainView {
             renames: Default::default(),
             archived: Vec::new(),
             archiving: HashSet::new(),
+            history: history::HistoryUi::new(cx),
             coming_back: None,
             panes: crate::config::load_panes(),
             project_body: ProjectBody::Summary,
@@ -399,6 +414,7 @@ impl MainView {
             task_menu,
             blur_composer: false,
             resolved: HashMap::new(),
+            requests: Vec::new(),
             teams: Vec::new(),
             quotas: Vec::new(),
             daemon_terminals: Vec::new(),
@@ -410,6 +426,7 @@ impl MainView {
             monitor_tab: MonitorTab::from_env(),
             lane_window_s: monitor::LANE_WINDOWS[0],
             viewport_w: 1440.,
+            narrow: narrow::NarrowUi::new(cx),
             update: update_notice::UpdateUi::new(),
             _composer_events: composer_events,
         }
@@ -440,6 +457,7 @@ impl MainView {
                 self.connected = false;
                 self.renames_lost();
                 self.archiving.clear();
+                self.history.lost();
                 self.status = Some(reason);
                 // The answer will never come: say so instead of waiting, and
                 // never send it again on our own.
@@ -535,7 +553,13 @@ impl MainView {
 
     fn root_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let keystroke = &event.keystroke;
-        if keystroke.modifiers.control && keystroke.key == "n" {
+        if self.is_narrow() {
+            if keystroke.modifiers.control && keystroke.key == "n" {
+                self.open_tab(titan_agent::narrow::Tab::New, window, cx);
+            } else if keystroke.key == "escape" {
+                self.narrow_escape(window, cx);
+            }
+        } else if keystroke.modifiers.control && keystroke.key == "n" {
             self.open_new(window, cx);
         } else if keystroke.key == "f2" {
             if let Selection::Session(key) = self.selection.clone() {
@@ -551,6 +575,8 @@ impl MainView {
             self.close_draft(cx);
         } else if keystroke.key == "escape" && self.update_cancel() {
             cx.notify();
+        } else if keystroke.key == "/" && self.focus_history_search(window, cx) {
+            cx.stop_propagation();
         }
     }
 
@@ -576,7 +602,7 @@ impl MainView {
                 .into_any_element(),
             },
             Selection::Project(root) => match self.project_body.clone() {
-                ProjectBody::Summary => self.summary_view(&root, cx).into_any_element(),
+                ProjectBody::Summary => self.summary_view(&root, window, cx).into_any_element(),
                 ProjectBody::Monitor(task) => {
                     self.project_monitor(&root, &task, cx).into_any_element()
                 }
@@ -618,6 +644,7 @@ impl splitter::SplitHost for MainView {
 impl Render for MainView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.viewport_w = f32::from(window.viewport_size().width);
+        self.settle_layout(window, cx);
         if self.focus_terminal {
             self.focus_terminal = false;
             if self.body == SessionBody::Chat {
@@ -638,8 +665,22 @@ impl Render for MainView {
             let handle = self.new.brief.read(cx).focus_handle(cx);
             handle.focus(window, cx);
         }
-        let nav = self.nav(window, cx);
-        let center = self.center(window, cx);
+        let narrow = self.is_narrow();
+        let (header, body) = if narrow {
+            (None, self.narrow_body(window, cx))
+        } else {
+            let nav = self.nav(window, cx);
+            let center = self.center(window, cx);
+            let body = div().flex().flex_grow_1().min_h(px(0.)).child(nav).child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_grow_1()
+                    .min_w(px(0.))
+                    .child(center),
+            );
+            (Some(self.header(cx)), body)
+        };
         div()
             .id("main")
             .key_context("Main")
@@ -666,16 +707,14 @@ impl Render for MainView {
             .font_family(theme::FONT)
             .font_features(gpui::FontFeatures::disable_ligatures())
             .text_size(px(14.))
-            .child(self.header(cx))
+            .children(header)
             .child(
-                div().flex().flex_grow_1().min_h(px(0.)).child(nav).child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .flex_grow_1()
-                        .min_w(px(0.))
-                        .child(center),
-                ),
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_grow_1()
+                    .min_h(px(0.))
+                    .child(body),
             )
             .children(self.context_menu_layer(cx))
     }

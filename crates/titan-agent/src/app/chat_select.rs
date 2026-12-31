@@ -52,6 +52,7 @@ impl Selecting {
             row: 0,
             part: 0,
             lead: String::new(),
+            wrap: false,
         }
     }
 
@@ -112,6 +113,8 @@ pub(super) struct Painter {
     row: usize,
     part: usize,
     lead: String,
+    /// The narrow window: nothing scrolls sideways (tables wrap).
+    pub(super) wrap: bool,
 }
 
 impl Painter {

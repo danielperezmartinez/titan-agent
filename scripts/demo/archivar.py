@@ -4,7 +4,9 @@
 Usage: python3 -I archivar.py <agents.json> rm|resume <id>
 
 `rm` moves a session from agents.json to removed.json, next to it, and
-`resume` brings it back (its full id, as the daemon gives it).
+`resume` brings it back (its full id, as the daemon gives it). A stopped or
+finished session of agents.json (ADR-0025) is woken where it is: Claude
+Code gives it a process and leaves it blocked until the next message.
 """
 
 import json
@@ -28,6 +30,16 @@ def write(path, entries):
         json.dump(entries, f, ensure_ascii=False)
     os.replace(path + ".tmp", path)
 
+
+if ORDER == "resume":
+    listed = read(AGENTS)
+    asleep = [e for e in listed if ID in (e.get("id"), e.get("sessionId")) and "pid" not in e]
+    if asleep:
+        for e in asleep:
+            e.update(pid=1, state="blocked", status="idle")
+        write(AGENTS, listed)
+        print(f"backgrounded · {asleep[0]['id']} (idle — send a prompt to start)")
+        sys.exit(0)
 
 source, target = (AGENTS, REMOVED) if ORDER == "rm" else (REMOVED, AGENTS)
 entries = read(source)

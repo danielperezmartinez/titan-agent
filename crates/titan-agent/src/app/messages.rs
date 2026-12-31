@@ -28,6 +28,9 @@ pub(super) enum Pending {
     ChatFiles(String),
     /// Other `chat_*` requests: only an error is shown.
     Chat,
+    /// `chat_answer` from the inbox of the narrow window: it goes to
+    /// «respondidas» when the daemon takes it.
+    InboxAnswer(String, titan_agent::narrow::Answered),
     /// `chat_send` to this session, with its text and images: they go back
     /// if it fails.
     ChatSend(String, String, Vec<Attached>),
@@ -46,6 +49,9 @@ pub(super) enum Pending {
     /// `session_archive` and `session_restore` of this session.
     Archive(String),
     Restore(String),
+    /// `session_history`, and `session_resume` of this session (ADR-0025).
+    History,
+    Resume(String),
     /// An order from a context menu of the tree: an error is shown there.
     TreeOpen,
     /// `claude_hook`: the state of the hook in the user's settings.
@@ -92,6 +98,9 @@ impl MainView {
                 Some(Pending::ChatMenu(key)) => self.chat_menu_answer(&key, Ok(result)),
                 Some(Pending::ChatFiles(key)) => self.chat_files_answer(&key, Ok(result)),
                 Some(Pending::Chat) => {}
+                Some(Pending::InboxAnswer(request, answered)) => {
+                    self.inbox_answered(&request, answered, None);
+                }
                 Some(Pending::ChatSend(key, text, images)) => {
                     self.chat_sent(&key, &text, images, None, cx);
                 }
@@ -103,6 +112,8 @@ impl MainView {
                 Some(Pending::Rename(key)) => self.renamed(&key, None),
                 Some(Pending::Archive(key)) => self.archived(&key, None),
                 Some(Pending::Restore(key)) => self.restored(&key, None),
+                Some(Pending::History) => self.history_answer(Ok(result)),
+                Some(Pending::Resume(key)) => self.resumed(&key, None),
                 Some(Pending::TreeOpen) => self.tree_refused = None,
                 Some(Pending::ClaudeHook) => {
                     self.claude_hook = Some(
@@ -134,6 +145,9 @@ impl MainView {
                     Some(Pending::ChatMenu(key)) => self.chat_menu_answer(&key, Err(error)),
                     Some(Pending::ChatFiles(key)) => self.chat_files_answer(&key, Err(error)),
                     Some(Pending::Chat) => self.chat_failed(error),
+                    Some(Pending::InboxAnswer(request, answered)) => {
+                        self.inbox_answered(&request, answered, Some(error.message));
+                    }
                     Some(Pending::ChatSend(key, text, images)) => {
                         self.chat_sent(&key, &text, images, Some(error), cx);
                     }
@@ -145,6 +159,8 @@ impl MainView {
                     Some(Pending::Rename(key)) => self.renamed(&key, Some(error.message)),
                     Some(Pending::Archive(key)) => self.archived(&key, Some(error.message)),
                     Some(Pending::Restore(key)) => self.restored(&key, Some(error.message)),
+                    Some(Pending::History) => self.history_answer(Err(error.message)),
+                    Some(Pending::Resume(key)) => self.resumed(&key, Some(error.message)),
                     Some(Pending::TreeOpen) => self.tree_refused = Some(error.message),
                     Some(Pending::ClaudeHook) => self.claude_hook = Some(Err(error.message)),
                     // Sessions started working since the status: ask.
@@ -184,6 +200,7 @@ impl MainView {
                 }
                 self.follow_launches(&launches, cx);
                 self.follow_restored(cx);
+                self.history_snapshot();
                 if let Some(fragment) = self.preselect.clone()
                     && let Some(key) = self
                         .sessions
@@ -247,6 +264,7 @@ impl MainView {
             ServerMessage::Event(
                 event @ (Event::ChatItem { .. } | Event::ChatState(_) | Event::ChatRequest { .. }),
             ) => self.chat_event(&event),
+            ServerMessage::Event(Event::Requests { requests }) => self.requests = requests,
             ServerMessage::Event(Event::Update(status)) => {
                 if !matches!(status.state, UpdateState::Ready | UpdateState::Waiting) {
                     self.update.confirm = false;

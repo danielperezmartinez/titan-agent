@@ -2,10 +2,12 @@
 //! (asked to the daemon) and what its entries do. How it filters and moves
 //! is in the pure model `titan_agent::composer_menu`.
 
-use gpui::Context;
+use gpui::{ClickEvent, Context, Div, SharedString, div, prelude::*, px};
 use titan_agent::composer_menu::{self, Accept, Selection as MenuSelection, Trigger, TriggerKind};
 use titan_agent_core::chat::{MenuAction, MenuEntry};
 use titan_agent_core::protocol::{ChatFilesResult, ChatMenuResult, ErrorBody, Request};
+
+use crate::theme::{self, color};
 
 use super::composer::MenuKey;
 use super::{MainView, Pending};
@@ -239,4 +241,118 @@ impl MainView {
             composer.insert(range, &text, cx);
         });
     }
+}
+
+/// The `/` or `@` menu, floating over the field; in the narrow editor
+/// (`narrow`), in its place above the editor's buttons, with taller rows.
+pub(super) fn menu_overlay(
+    rows: Vec<(usize, MenuEntry)>,
+    selected: usize,
+    kind: TriggerKind,
+    narrow: bool,
+    cx: &mut Context<MainView>,
+) -> Div {
+    let mut menu = div()
+        .map(|d| {
+            if narrow {
+                d.w_full()
+            } else {
+                d.absolute().bottom(px(114.)).left(px(16.)).w(px(560.))
+            }
+        })
+        .py(px(4.))
+        .bg(color(theme::SURFACE_ELEVATED))
+        .border_1()
+        .border_color(color(theme::HAIRLINE_STRONG))
+        .rounded(px(4.))
+        .text_size(px(12.));
+    if rows.is_empty() {
+        return menu.child(
+            div()
+                .px(px(12.))
+                .py(px(5.))
+                .text_color(color(theme::MUTE))
+                .child(match kind {
+                    TriggerKind::Slash => "sin comandos que encajen",
+                    TriggerKind::At => "sin ficheros que encajen",
+                }),
+        );
+    }
+    let mut group = String::new();
+    // `index`: the row's place among the matching entries.
+    for (index, entry) in rows {
+        if entry.group != group {
+            group = entry.group.clone();
+            menu = menu.child(
+                div()
+                    .px(px(12.))
+                    .pt(px(6.))
+                    .pb(px(2.))
+                    .text_size(px(11.))
+                    .text_color(color(theme::STONE))
+                    .child(group.to_uppercase()),
+            );
+        }
+        let on = index == selected;
+        menu = menu.child(
+            div()
+                .id(SharedString::from(format!("menu-{index}")))
+                .flex()
+                .gap(px(12.))
+                .px(px(12.))
+                .py(px(5.))
+                .when(narrow, |d| d.min_h(px(48.)).items_center())
+                .cursor_pointer()
+                // Every row has the bar's room, so the chosen one does not
+                // move its text.
+                .border_l_2()
+                .border_color(if on {
+                    color(theme::ACCENT)
+                } else {
+                    gpui::rgba(0)
+                })
+                .when(on, |d| d.bg(color(theme::SURFACE)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    let shown = this
+                        .chat
+                        .as_ref()
+                        .and_then(|c| c.menu.as_ref())
+                        .and_then(|m| m.shown.get(index).copied());
+                    if let Some(shown) = shown {
+                        this.accept_entry(shown, cx);
+                    }
+                    cx.notify();
+                }))
+                .child(
+                    div()
+                        .map(|d| {
+                            if narrow {
+                                d.max_w(px(200.))
+                            } else {
+                                d.w(px(180.))
+                            }
+                        })
+                        .flex_none()
+                        .text_color(color(theme::INK))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(entry.label),
+                )
+                .child(
+                    div()
+                        .flex_grow_1()
+                        .min_w(px(0.))
+                        .text_color(color(theme::MUTE))
+                        .overflow_hidden()
+                        .text_ellipsis()
+                        .whitespace_nowrap()
+                        .child(entry.description),
+                )
+                .when(matches!(entry.action, MenuAction::Terminal { .. }), |d| {
+                    d.child(div().text_color(color(theme::MUTE)).child("[t]"))
+                }),
+        );
+    }
+    menu
 }

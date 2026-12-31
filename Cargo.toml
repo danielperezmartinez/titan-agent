@@ -9,7 +9,7 @@ members = [
 ]
 
 [workspace.package]
-version = "0.10.0"
+version = "0.11.0"
 edition = "2024"
 license = "Apache-2.0"
 publish = false
@@ -34,6 +34,8 @@ sha2 = "0.11.3"
 minisign-verify = "0.3.0"
 # Only to sign in tests, with a key generated for each test.
 minisign = "0.10.0"
+# Local time of the history's dates (ADR-0025): already compiled for GPUI.
+chrono = { version = "0.4.45", default-features = false, features = ["clock"] }
 tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
 # GPUI from Zed's repository, pinned to the commit of the stable tag v1.28.1.
 # Why and how to update it: docs/Decisiones/ADR-0006.
