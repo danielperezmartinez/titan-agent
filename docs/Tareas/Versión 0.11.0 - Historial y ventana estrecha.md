@@ -5,7 +5,7 @@ Resumen: 'Una sola PR con el historial de sesiones por proyecto (PR #37) y la ve
 Decisiones: 'El usuario fija la versión 0.11.0 el 2026-12-31. Las decisiones en Propuesta se integran sin aceptar: las prueba, corrige y acepta después.'
 Bloqueada: []
 Fecha de creación: 2026-12-31T08:41:37+01:00
-Última modificación: 2026-12-31T08:41:37+01:00
+Última modificación: 2026-12-31T09:13:03+01:00
 ---
 
 # Versión 0.11.0 - Historial y ventana estrecha
@@ -26,6 +26,7 @@ pruebas del usuario:
 
 - PR integrada con `Cambios`, `Verificar`, `Fugas` y `Windows` en verde.
 - Release v0.11.0 publicada y verificada, cuando el usuario la autorice.
+- El usuario prueba lo de la lista siguiente, y lo acepta o pide cambios.
 
 ## Pendiente de probar y aceptar
 
@@ -52,5 +53,19 @@ Pruebas a mano más antiguas:
   arreglo de los tests de `login_env.rs`.
 - En local, el 2026-12-31: `cargo fmt --all --check`, `cargo clippy --workspace
   --all-targets -- -D warnings` y los 407 tests del workspace en verde.
+- PR #39 integrada con squash en `main` el 2026-12-31 (commit `25b4e21`), con
+  `Cambios`, `Verificar`, `Fugas` y `Windows` en verde en la PR y en `main`.
+  GitHub volvió a rechazar `--author-email` con el noreply.
+- Release v0.11.0 publicada el mismo día por el workflow «Publicar versión»
+  (ejecución 52928262899, en verde), con la etiqueta en ese commit; verificados la
+  firma minisign del manifiesto con la clave del repo y los SHA-256 de los
+  artefactos.
+- Canary sincronizada con `main` (build 16).
 
 ## Resultado
+
+Publicada. La tarea sigue abierta por las pruebas y aceptaciones del usuario.
+
+De paso se cerraron las PR #37 y #38 y se borraron las ramas y worktrees ya
+integrados, incluidas `feat/chat-sesion` y `feat/v0.7-proyectos`: sus previas ya
+están en `main`.

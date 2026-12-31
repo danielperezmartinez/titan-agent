@@ -5,7 +5,7 @@ Resumen: 'El resumen de cada proyecto muestra todas sus sesiones, no solo las vi
 Decisiones: '[[ADR-0025 Historial de sesiones con la lista completa de cada CLI]] y [[Historial en el resumen del proyecto]]. El usuario aprobó la propuesta de /design el 2026-12-19: entra en la 0.10.0, con los hilos de Codex, en el árbol solo la línea «[…] N anteriores» y sin las sesiones interactivas de terminal. Tras probarlo en la canary, el usuario pidió quitar esa línea del árbol y mostrar las anteriores de 25 en 25 por el lag con muchas sesiones. La 0.10.0 se publicó el 2026-12-21 antes de integrarlo, así que la rama pasó a salir de main y va en la 0.11.0, junto a la ventana estrecha.'
 Bloqueada: []
 Fecha de creación: 2026-12-19T08:30:00+01:00
-Última modificación: 2026-12-31T08:41:37+01:00
+Última modificación: 2026-12-31T09:13:03+01:00
 ---
 
 # Historial de sesiones por proyecto
@@ -70,7 +70,8 @@ presentó con /design y el usuario la aprobó el mismo día.
   `historial-mas` del kit, con 47 anteriores inventadas: 25 y el botón, y tras
   pulsarlo las 47 sin botón. fmt, clippy y tests en verde.
 - 2026-12-31: va a `main` en la PR conjunta de la 0.11.0 ([[Versión 0.11.0 - Historial y ventana estrecha]]), que sustituye a la #37.
-- Pendiente: integrar esa PR, y que el usuario acepte la ADR-0025 y la decisión visual.
+- Integrada (PR #39, commit `25b4e21`) y publicada en la v0.11.0 el 2026-12-31.
+- Pendiente: que el usuario acepte la ADR-0025 y la decisión visual.
 
 ## Resultado
 

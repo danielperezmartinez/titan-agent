@@ -5,7 +5,7 @@ Resumen: 'Adaptar la ventana de titan-agent a pantallas estrechas y al dedo, par
 Decisiones: '[[ADR-0023 Rust con GPUI y móvil por las apps remotas de titan-ssh]], aceptada por el usuario el 2026-12-17. Diseño: la opción B, elegida por el usuario el 2026-12-21, en [[Ventana estrecha con pestañas abajo y bandeja de peticiones]] (Propuesta). Reparto con titan-ssh: [[ADR-0026 Frontera con titan-ssh en el uso desde el móvil]] (Propuesta). Las notificaciones van aparte: «titan-ssh: Tareas/Plugin de notificaciones de titan-agent», que sustituye a [[Plugin de titan-ssh para las notificaciones]] (archivada).'
 Bloqueada: []
 Fecha de creación: 2026-11-14T15:28:51+01:00
-Última modificación: 2026-12-31T08:41:37+01:00
+Última modificación: 2026-12-31T09:13:03+01:00
 ---
 
 # Fase 4 - Interfaz adaptable para usarla desde el móvil
@@ -113,7 +113,8 @@ Tareas/titan-agent desde el móvil con las aplicaciones remotas».
 ## Implementación en titan-agent
 
 Rama `feat/ventana-estrecha`. Iba a ser la 0.10.1 (PR #38), pero el usuario
-decidió el 2026-12-31 publicarla en la 0.11.0, junto al historial de sesiones:
+decidió el 2026-12-31 publicarla en la 0.11.0 (PR #39, commit `25b4e21`), junto
+al historial de sesiones:
 [[Versión 0.11.0 - Historial y ventana estrecha]]. Hecha con el equipo v7 (`.claude/skills/equipo`).
 
 - **Modelos puros** en `crates/titan-agent/src/narrow.rs` (`titan_agent::narrow`):
