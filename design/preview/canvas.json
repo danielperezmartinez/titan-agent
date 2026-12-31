@@ -76,6 +76,14 @@
       "h": 3400,
       "title": "5 · Conversación de sesión: borrador, chat, cola, menú /, peticiones (chat)",
       "is_interactive": true
+    },
+    "Proyectos.dc.html": {
+      "x": 7600,
+      "y": 0,
+      "w": 1440,
+      "h": 2400,
+      "title": "6 · Proyectos importados, resumen del proyecto y monitor por sesión directora (0.7.0)",
+      "is_interactive": true
     }
   },
   "order": [
@@ -86,7 +94,8 @@
     "MonitorB.dc.html",
     "MonitorC.dc.html",
     "Actualizacion.dc.html",
-    "Conversacion.dc.html"
+    "Conversacion.dc.html",
+    "Proyectos.dc.html"
   ],
   "notes": {
     "titulo": {

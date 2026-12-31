@@ -1,11 +1,11 @@
 ---
 Nombre: Historial de sesiones por proyecto
 Estado: En curso
-Resumen: 'El resumen de cada proyecto muestra todas sus sesiones, no solo las vivas: primero las activas y, tras el separador ANTERIORES, las detenidas, terminadas y archivadas, con un buscador. Las de Claude Code salen de `claude agents --json --all` y los hilos de Codex, de `thread/list`. La 0.10.0 salió sin él: va en la siguiente versión.'
-Decisiones: '[[ADR-0025 Historial de sesiones con la lista completa de cada CLI]] y [[Historial en el resumen del proyecto]]. El usuario aprobó la propuesta de /design el 2026-12-19: entra en la 0.10.0, con los hilos de Codex, en el árbol solo la línea «[…] N anteriores» y sin las sesiones interactivas de terminal. Tras probarlo en la canary, el usuario pidió quitar esa línea del árbol y mostrar las anteriores de 25 en 25 por el lag con muchas sesiones. La 0.10.0 se publicó el 2026-12-21 antes de integrarlo, así que la rama pasó a salir de main y va en la siguiente versión.'
+Resumen: 'El resumen de cada proyecto muestra todas sus sesiones, no solo las vivas: primero las activas y, tras el separador ANTERIORES, las detenidas, terminadas y archivadas, con un buscador. Las de Claude Code salen de `claude agents --json --all` y los hilos de Codex, de `thread/list`. La 0.10.0 salió sin él: va en la 0.11.0.'
+Decisiones: '[[ADR-0025 Historial de sesiones con la lista completa de cada CLI]] y [[Historial en el resumen del proyecto]]. El usuario aprobó la propuesta de /design el 2026-12-19: entra en la 0.10.0, con los hilos de Codex, en el árbol solo la línea «[…] N anteriores» y sin las sesiones interactivas de terminal. Tras probarlo en la canary, el usuario pidió quitar esa línea del árbol y mostrar las anteriores de 25 en 25 por el lag con muchas sesiones. La 0.10.0 se publicó el 2026-12-21 antes de integrarlo, así que la rama pasó a salir de main y va en la 0.11.0, junto a la ventana estrecha.'
 Bloqueada: []
 Fecha de creación: 2026-12-19T08:30:00+01:00
-Última modificación: 2026-12-21T10:00:00+01:00
+Última modificación: 2026-12-31T08:41:37+01:00
 ---
 
 # Historial de sesiones por proyecto
@@ -69,7 +69,8 @@ presentó con /design y el usuario la aprobó el mismo día.
   anterior y el árbol recorría el historial de todos los proyectos). Escena
   `historial-mas` del kit, con 47 anteriores inventadas: 25 y el botón, y tras
   pulsarlo las 47 sin botón. fmt, clippy y tests en verde.
-- Pendiente: que el usuario lo pruebe en la canary y su PR a main.
+- 2026-12-31: va a `main` en la PR conjunta de la 0.11.0 ([[Versión 0.11.0 - Historial y ventana estrecha]]), que sustituye a la #37.
+- Pendiente: integrar esa PR, y que el usuario acepte la ADR-0025 y la decisión visual.
 
 ## Resultado
 
