@@ -1,11 +1,11 @@
 ---
 Nombre: Versión 0.11.1 - Dependencias
-Estado: En curso
+Estado: Hecha
 Resumen: 'Las 5 PR abiertas de Dependabot reunidas en una sola con versión 0.11.1, como en la 0.8.2. El único cambio de fondo es ureq 3.6, que pasa el cifrado de ring a aws-lc-rs.'
 Decisiones: 'Una PR conjunta y versión 0.11.1, pedidas por el usuario el 2026-12-31. Se acepta el proveedor por defecto de ureq (aws-lc-rs) en vez de mantener ring con código y una dependencia propios.'
 Bloqueada: []
 Fecha de creación: 2026-12-31T09:28:27+01:00
-Última modificación: 2026-12-31T09:28:27+01:00
+Última modificación: 2026-12-31T10:04:46+01:00
 ---
 
 # Versión 0.11.1 - Dependencias
@@ -37,5 +37,12 @@ Sus PR fallan en `Verificar` porque no suben la versión del proyecto. Sigue a
 - Prueba temporal, sin subir: el código del actualizador, con estas versiones,
   descargó la v0.11.0 de GitHub por HTTPS y verificó la firma del manifiesto y el
   tamaño y el SHA-256 de los artefactos de Linux y Windows.
+- PR #40 integrada con squash en `main` el 2026-12-31 (commit `2c03637`), con
+  `Cambios`, `Verificar`, `Fugas` y `Windows` en verde en la PR y en `main`.
+- Release v0.11.1 publicada por el workflow «Publicar versión» (ejecución
+  52934608038, en verde), con la etiqueta en ese commit; verificados la firma
+  minisign del manifiesto con la clave del repo y los SHA-256 de los artefactos.
 
 ## Resultado
+
+Las cinco dependencias, al día en la 0.11.1, y las PR de Dependabot cerradas.
